@@ -21,27 +21,33 @@ export const POWERS = [
   { from: 4, power: 'honey' },
 ];
 
+/** Each new level brings one power letter, in this order, over and over. */
+export const GIFTS = ['honey', 'bomb', 'bolt', 'queen'];
+
 export const TUNING = {
   startRows: 3,
-  // Seconds between letters, by level. After the table it shrinks by `tail`.
-  // Simulated players last about 6 minutes (casual), 8 (average), 16 (expert).
+  // Seconds between letters, by level. After the table it shrinks by `tail`,
+  // fast enough that nobody can keep up for ever.
+  // Simulated players last about 7 minutes (casual), 9 (average), 12 (expert).
   pace: [3, 2.4, 2, 1.68, 1.42, 1.22, 1.06, 0.93, 0.82, 0.73],
-  tail: 0.915,
-  fastest: 0.28,
+  tail: 0.88,
+  fastest: 0.15,
   goal: (level) => 18 + 4 * level,
-  // Below this many letters (the opening three rows), or with no word left to
-  // find, the bees hurry, so nobody has to wait or hunt in vain.
-  lowTiles: 21,
-  hurry: 0.42,
+  // Below this many letters, or with no word left to find, the bees hurry, so
+  // nobody has to wait or hunt in vain.
+  lowTiles: 24,
+  hurry: 0.38,
   // Nearly empty, usually after a queen: a whole swarm brings the next ones.
-  bareTiles: 12,
-  swarm: 0.16,
+  bareTiles: 14,
+  swarm: 0.14,
   // Bees sent beyond the last free cell. The shortest word, "quit" with its Qu
   // tile, frees two cells, so any word made in time stops the countdown.
   spare: 2,
-  grace: 6,
-  graceRefill: 0.5,
-  blastPoints: 20,
+  // Seconds to make a word once the hive is full. What is used comes back at
+  // this many seconds a second, so each warning is a little tighter.
+  grace: 10,
+  graceRefill: 0.25,
+  blastPoints: 40,
   gravity: 34,
 };
 
@@ -56,6 +62,12 @@ export function powerFor(length) {
   const rule = POWERS.find((p) => length >= p.from);
   return rule ? rule.power : null;
 }
+
+/**
+ * What a word's points are multiplied by. Each honey adds two: ×2, ×4, ×6.
+ * Doubling again for every one would make hoarding them the only way to win.
+ */
+const honeyTimes = (honeys) => Math.max(1, honeys * 2);
 
 /** Row in the next column over that is half a cell up (+1) or down (-1). */
 function stepRow(col, row, dir) {
@@ -126,6 +138,7 @@ export class Game {
       best: null, // { word, points }
       longest: '',
       made: { honey: 0, bomb: 0, bolt: 0, queen: 0 },
+      gifts: [], // powers for the next bees to bring
       grace: tuning.grace,
       full: false,
       over: false,
@@ -137,6 +150,7 @@ export class Game {
   /** Rebuild a saved game, or return null if the save is not usable. */
   static restore(lexicon, state, tuning = TUNING) {
     if (!isValidState(state)) return null;
+    state.gifts ??= []; // games saved before there were any
     return new Game(lexicon, state, tuning);
   }
 
@@ -184,9 +198,9 @@ export class Game {
     return tile.y - row < 0.45;
   }
 
-  #addTile(col, ch, y) {
+  #addTile(col, ch, y, power = null) {
     const column = this.s.columns[col];
-    const tile = { id: this.s.nextId++, ch, power: null, y, vy: 0, hold: 0 };
+    const tile = { id: this.s.nextId++, ch, power, y, vy: 0, hold: 0 };
     column.push(tile);
     return tile;
   }
@@ -289,6 +303,7 @@ export class Game {
       length,
       spots,
       points: 10 * value * (length - 2),
+      times: honeyTimes(spots.filter(({ tile }) => tile.power === 'honey').length),
       power: powerFor(length),
     };
   }
@@ -306,11 +321,11 @@ export class Game {
     // Work out everything that goes, letting blasts set each other off.
     const gone = new Map(); // tile id -> { col, row, tile, delay, cause }
     const blasts = [];
-    let times = 1;
+    let honeys = 0;
     const setOff = (spot, delay) => {
       const { power } = spot.tile;
       if (!power) return;
-      if (power === 'honey') times *= 2;
+      if (power === 'honey') honeys++;
       blasts.push({ power, col: spot.col, row: spot.row, delay });
     };
     spots.forEach((spot, i) => {
@@ -351,7 +366,8 @@ export class Game {
 
     let extra = 0;
     for (const entry of gone.values()) if (entry.cause !== 'word') extra++;
-    const points = (play.points + extra * this.tuning.blastPoints) * times;
+    const times = honeyTimes(honeys);
+    const points = play.points * times + extra * this.tuning.blastPoints;
 
     for (let col = 0; col < COLS; col++) {
       let wait = 0;
@@ -390,9 +406,13 @@ export class Game {
     while (s.cleared >= this.goal) {
       s.cleared -= this.goal;
       s.level++;
+      s.gifts.push(GIFTS[(s.level - 2) % GIFTS.length]);
       result.levels++;
     }
-    if (result.levels) this.events.push({ type: 'level', level: s.level });
+    if (result.levels) {
+      s.spawnIn = Math.min(s.spawnIn, 0.3); // the gift sets off at once
+      this.events.push({ type: 'level', level: s.level });
+    }
     return result;
   }
 
@@ -474,7 +494,8 @@ export class Game {
     for (const bee of s.bees) {
       bee.in = Math.max(0, bee.in - dt);
       if (bee.in > 0) continue;
-      if (s.columns[bee.col].length >= ROWS) {
+      // One that waited stood in line, not over its column, so it flies there first.
+      if (bee.waiting || this.#isTaken(bee)) {
         const col = this.#pickColumn(bee);
         if (col === null) {
           bee.waiting = true;
@@ -485,12 +506,12 @@ export class Game {
         bee.in = 0.3;
         continue;
       }
-      bee.waiting = false;
-      const column = s.columns[bee.col];
-      const top = column.length ? column[column.length - 1].y + 1 : 0;
-      const tile = this.#addTile(bee.col, bee.ch, Math.max(dropHeight(bee.col), top));
+      const from = dropHeight(bee.col);
+      const before = s.columns[bee.col].at(-1);
+      if (before && before.y + 1 > from) continue; // hold on until that one has fallen clear
+      const tile = this.#addTile(bee.col, bee.ch, from, bee.power);
       bee.done = true;
-      this.events.push({ type: 'drop', bee: bee.id, id: tile.id, col: bee.col });
+      this.events.push({ type: 'drop', bee: bee.id, id: tile.id, col: bee.col, power: tile.power });
     }
     if (s.bees.some((bee) => bee.done)) s.bees = s.bees.filter((bee) => !bee.done);
   }
@@ -498,10 +519,13 @@ export class Game {
   #sendBee(hurry) {
     const { s } = this;
     const col = this.#pickColumn() ?? Math.floor(this.random() * COLS);
-    const lead = hurry ? 0.7 : Math.min(2.2, Math.max(0.9, this.pace * 1.05));
+    const power = s.gifts.shift() ?? null;
+    let lead = hurry ? 0.7 : Math.min(2.2, Math.max(0.9, this.pace * 1.05));
+    if (power) lead = 1.8; // time to see what the gift is
     const bee = {
       id: s.nextId++,
       ch: this.#letterFor(col),
+      power,
       col,
       in: lead,
       lead,
@@ -512,24 +536,26 @@ export class Game {
     this.events.push({ type: 'bee', id: bee.id });
   }
 
-  /** A column with room, favouring the emptier ones, or null when full. */
+  /** Is there no cell for it in its column? Bees that set off earlier go first. */
+  #isTaken({ id, col }) {
+    const ahead = this.s.bees.filter((bee) => bee.col === col && bee.id < id && !bee.done);
+    return this.s.columns[col].length + ahead.length >= ROWS;
+  }
+
+  /** One of the lowest columns, so the hive fills evenly. Null when full. */
   #pickColumn(except = null) {
-    const room = [];
-    let total = 0;
+    let lowest = ROWS;
+    let picks = [];
     for (let col = 0; col < COLS; col++) {
       let height = this.#stackHeight(col);
       if (except && except.col === col) height--;
-      const weight = height >= ROWS ? 0 : (ROWS - height) ** 1.6;
-      room.push(weight);
-      total += weight;
+      if (height < lowest) {
+        lowest = height;
+        picks = [];
+      }
+      if (height === lowest && height < ROWS) picks.push(col);
     }
-    if (!total) return null;
-    let roll = this.random() * total;
-    for (let col = 0; col < COLS; col++) {
-      roll -= room[col];
-      if (room[col] && roll <= 0) return col;
-    }
-    return room.findIndex((weight) => weight > 0);
+    return picks.length ? picks[Math.floor(this.random() * picks.length)] : null;
   }
 }
 
@@ -540,6 +566,7 @@ function isValidState(s) {
       && s.columns.every((column) => column.length <= ROWS
         && column.every((tile) => tile.ch in VALUES && Number.isFinite(tile.y) && Number.isInteger(tile.id)))
       && Array.isArray(s.bees) && s.bees.every((bee) => bee.ch in VALUES && bee.col >= 0 && bee.col < COLS)
+      && (s.gifts === undefined || (Array.isArray(s.gifts) && s.gifts.every((power) => GIFTS.includes(power))))
       && [s.score, s.level, s.cleared, s.grace, s.spawnIn, s.seed, s.nextId].every(Number.isFinite)
       && s.level >= 1;
   } catch {

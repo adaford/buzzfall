@@ -261,7 +261,12 @@ export class Renderer {
     });
   }
 
-  onLevel() {
+  onLevel(level) {
+    const x = this.width / 2;
+    const y = this.top + this.cell * 2.5;
+    // Up while the bee with the gift flies in, and gone soon after it lands.
+    this.float(`Level ${level}`, x, y, { size: 46, life: 2, rise: 30, delay: 0.35 });
+    this.float('The bees bring a gift!', x, y + 38, { size: 22, color: '#ffe169', life: 2, rise: 30, delay: 0.45 });
     const colors = ['#ffd34d', '#ff9d0a', '#fff', '#8be2ff', '#79cc36'];
     for (let i = 0; i < 5; i++) {
       this.later(i * 0.09, () => this.burst(this.width * (0.15 + i * 0.175), this.top + this.cell * 1.2, colors, 10, { speed: 220, life: 0.9, up: 160 }));
@@ -434,11 +439,14 @@ export class Renderer {
       const reach = ui.over * 11; // rows turned grey so far
       if (row < reach) { style = 'gone'; if (power !== 'queen') power = null; }
     }
-    if (tile.power && style !== 'gone') {
-      const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2 + tile.id);
-      this.#stamp(this.sprites.glow(GLOW[tile.power]), x, y, sx * (1.02 + pulse * 0.08), undefined, 0.45 + pulse * 0.45);
-    }
+    if (tile.power && style !== 'gone') this.#halo(tile.power, tile.id, x, y, sx);
     this.#stamp(this.sprites.tile(ui.blank ? '' : tile.ch, style, power), x, y, sx, sy, 1, turn);
+  }
+
+  /** The light that pulses behind a power letter. */
+  #halo(power, id, x, y, size) {
+    const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2 + id);
+    this.#stamp(this.sprites.glow(GLOW[power]), x, y, size * (1.02 + pulse * 0.08), undefined, 0.45 + pulse * 0.45);
   }
 
   #ghosts(dt) {
@@ -515,12 +523,13 @@ export class Renderer {
 
   /**
    * Where the bees wait when the hive is full: in a line from the first one
-   * towards the nearer side, which leaves the most room for the message.
+   * towards the nearer side, which leaves the most room for the message. From
+   * the exact middle they go left, as the message is then already on the right.
    */
   #line(bees) {
     const step = this.cell * 1.12;
     const first = this.cellX(bees[0].col);
-    let side = first < this.width / 2 ? -1 : 1;
+    let side = first <= this.width / 2 ? -1 : 1;
     const end = first + side * step * (bees.length - 1);
     if (end < this.r || end > this.width - this.r) side = -side;
     return new Map(bees.map((bee, i) => [bee.id, first + side * step * i]));
@@ -530,7 +539,9 @@ export class Renderer {
     const size = this.r * 0.95;
     const waiting = over ? [] : game.s.bees.filter((bee) => bee.waiting);
     const line = waiting.length ? this.#line(waiting) : null;
-    for (const bee of game.s.bees) {
+    // The one with a gift comes last, so that no other bee hides it.
+    const order = [...game.s.bees].sort((a, b) => Boolean(a.power) - Boolean(b.power));
+    for (const bee of order) {
       let view = this.bees.get(bee.id);
       const tx = line?.get(bee.id) ?? this.cellX(bee.col);
       if (!view) {
@@ -560,7 +571,11 @@ export class Renderer {
       const y = (over ? view.y : this.lane) + bob;
       if (!over) view.y = this.lane;
       const swing = clamp((tx - view.x) / 120, -1, 1) * 0.16;
-      if (!over) this.#stamp(this.sprites.tile(bee.ch, bee.waiting ? 'wrong' : 'plain', null), x - swing * 12, y, CARRY, CARRY, 1, -swing);
+      if (!over) {
+        const power = bee.power ?? null;
+        if (power) this.#halo(power, bee.id, x - swing * 12, y, CARRY * 1.12);
+        this.#stamp(this.sprites.tile(bee.ch, power ?? (bee.waiting ? 'wrong' : 'plain'), power), x - swing * 12, y, CARRY, CARRY, 1, -swing);
+      }
       this.#bee(x, y - this.cell * 0.42, size, view.side, view.phase);
     }
     if (line) this.#countdown(this.bees.get(waiting[0].id).x, [...line.values()], game.s.grace / TUNING.grace);

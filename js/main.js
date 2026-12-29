@@ -369,10 +369,7 @@ function hideBubble(wait) {
 function changed(kind) {
   const was = look?.ok;
   look = game.preview(drag.path);
-  if (look.ok) {
-    look.times = look.spots.reduce((n, { tile }) => n * (tile.power === 'honey' ? 2 : 1), 1);
-    if (!was) play('valid');
-  }
+  if (look.ok && !was) play('valid');
   play(kind, drag.path.length - 1);
   hint = null;
   showBubble();
@@ -558,8 +555,8 @@ function findHint() {
 }
 
 function help(dt) {
+  idle += dt; // also while a finger is down: trying wrong words is being stuck
   if (pointer !== null) return;
-  idle += dt;
   const present = (ids) => ids.every((id) => game.find(id));
   // First ever word: a fingertip shows the move. After that, a nudge at most.
   if (!record.games && !game.s.words) {
@@ -573,21 +570,22 @@ function help(dt) {
   if (hint) {
     hint.age += dt;
     if (hint.age > 3.2 || !present(hint.ids)) hint = null;
-  } else if (idle > 14) {
+  } else if (idle > (game.s.full ? 5 : 14)) {
     const ids = findHint();
     hint = ids && { ids, age: 0 };
   }
 }
 
 function react(event) {
-  if (event.type === 'drop') renderer.onDrop(event);
-  else if (event.type === 'land') {
+  if (event.type === 'drop') {
+    renderer.onDrop(event);
+    if (event.power) play('charge');
+  } else if (event.type === 'land') {
     renderer.onLand(event);
     if (event.speed > 6) play('land');
   } else if (event.type === 'level') {
     setTimeout(() => play('level'), 380);
-    renderer.onLevel();
-    renderer.float(`Level ${event.level}`, renderer.width / 2, renderer.top + renderer.cell * 2.5, { size: 46, color: '#fff', life: 1.6, rise: 30, delay: 0.9 });
+    renderer.onLevel(event.level);
     setSky(event.level);
   } else if (event.type === 'full') {
     beat = 0;

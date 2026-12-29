@@ -23,8 +23,9 @@ so a push to `main` is a release.
 
 ## Good to know
 
-- `game.s` is the whole game as plain JSON and is saved as it is. Changing its
-  shape breaks games in progress: raise `v` and check it in `isValidState`.
+- `game.s` is the whole game as plain JSON and is saved as it is. Give a new
+  field a value for older saves in `Game.restore`, as `gifts` has. Raise `v`
+  only when old games cannot be carried over: that throws them away.
 - The engine never touches the page, and the renderer never changes the game.
 - New files that the game loads must be added to `FILES` in `sw.js`.
 - The offline copy updates in the background, so an installed game can show the
