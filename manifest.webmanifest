@@ -1,0 +1,17 @@
+{
+  "name": "Buzzfall",
+  "short_name": "Buzzfall",
+  "description": "Letters fall into the hive. Drag to spell words before it fills up.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#7cc8ff",
+  "theme_color": "#7cc8ff",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

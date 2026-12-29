@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Buzzfall</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Letters fall into the hive. Drag to spell words before it fills up.">
+<meta name="theme-color" content="#7cc8ff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Buzzfall">
+<meta name="format-detection" content="telephone=no">
+<meta property="og:title" content="Buzzfall">
+<meta property="og:description" content="Letters fall into the hive. Drag to spell words before it fills up.">
+<meta property="og:image" content="https://adaford.github.io/buzzfall/icons/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/fredoka-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="sky" aria-hidden="true">
+    <i class="stars"></i>
+    <i class="sun"></i>
+    <i class="cloud a"></i><i class="cloud b"></i>
+    <svg class="hills" viewBox="0 0 400 200" preserveAspectRatio="none">
+      <path class="far" d="M0 70C50 20 110 20 170 60S300 110 400 40V200H0Z"/>
+      <path class="near" d="M0 130C70 80 150 90 220 125S340 160 400 110V200H0Z"/>
+    </svg>
+  </div>
+
+  <canvas id="board" aria-label="Honeycomb of falling letters. Drag across touching letters to spell words."></canvas>
+  <i class="edge left"></i><i class="edge right"></i>
+
+  <header id="hud" class="off">
+    <div class="pill score"><b id="score">0</b><small id="best">Score</small></div>
+    <div class="pill level"><span>Level <b id="level">1</b></span><div class="jar"><i id="jar"></i></div></div>
+    <button id="pause" class="round" aria-label="Pause"><svg viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.5" height="16" rx="2"/><rect x="14" y="4" width="4.5" height="16" rx="2"/></svg></button>
+  </header>
+
+  <div id="legend" hidden></div>
+  <div id="bubble" aria-live="off"><b id="word"></b><span id="points"></span><img id="gain" alt=""></div>
+
+  <section id="menu" class="screen">
+    <div class="logo-space"><h1 class="sr">Buzzfall</h1></div>
+    <p class="tagline">Letters fall. Drag to make words.<br>Don’t let the hive fill up.</p>
+    <button id="continue" class="big" hidden>Continue</button>
+    <button id="play" class="big" disabled>Loading…</button>
+    <p id="menu-best" class="best" hidden></p>
+    <div class="row">
+      <button id="menu-help" class="small">How to play</button>
+      <button class="small sound" aria-pressed="true">Sound on</button>
+    </div>
+    <p id="install" class="tip" hidden>To play full screen and offline, tap ••• or Share in Safari, then Add to Home Screen. Scores start fresh there.</p>
+  </section>
+
+  <!-- Safari colours its own bars to match what touches the top and bottom. -->
+  <b class="tint top"></b><b class="tint bottom"></b>
+
+  <section id="help" class="screen shade" hidden>
+    <div class="card">
+      <h2>How to play</h2>
+      <p>Drag across touching letters, then let go. Words need 3 letters or more.</p>
+      <div id="help-word" class="demo"></div>
+      <p>Longer words leave a <b>power letter</b> behind. Use it in a word to set it off.</p>
+      <ul id="help-powers"></ul>
+      <p>If the hive fills up, make a word fast or the game is over.</p>
+      <button id="help-done" class="big">Got it</button>
+    </div>
+  </section>
+
+  <section id="paused" class="screen shade" hidden>
+    <div class="card">
+      <h2>Paused</h2>
+      <button id="resume" class="big">Keep playing</button>
+      <button id="restart" class="small wide">Start over</button>
+      <button id="paused-help" class="small wide">How to play</button>
+      <button class="small wide sound" aria-pressed="true">Sound on</button>
+      <button id="quit" class="small wide">Main menu</button>
+    </div>
+  </section>
+
+  <section id="over" class="screen shade" hidden>
+    <div class="card">
+      <h2 id="over-title">The hive is full!</h2>
+      <p class="final"><b id="final">0</b><span id="final-note"></span></p>
+      <dl id="stats"></dl>
+      <p id="missed" class="missed" hidden></p>
+      <button id="again" class="big">Play again</button>
+      <div class="row">
+        <button id="share" class="small" hidden>Share</button>
+        <button id="over-menu" class="small">Main menu</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="turn" aria-hidden="true"><p>Turn your phone upright to play</p></div>
+</div>
+<noscript><p style="padding:24px;font:18px sans-serif">Buzzfall needs JavaScript to run.</p></noscript>
+<script>
+  // If the game cannot start (a dropped connection, say), offer a way out.
+  (function () {
+    function stuck() {
+      var play = document.getElementById('play');
+      if (!play.disabled) return;
+      play.disabled = false;
+      play.textContent = 'Tap to try again';
+      play.addEventListener('click', function () {
+        if (play.textContent === 'Tap to try again') location.reload();
+      });
+    }
+    setTimeout(stuck, 12000);
+    addEventListener('error', function (event) {
+      if (event.target === window || event.target.tagName === 'SCRIPT') stuck();
+    }, true);
+  })();
+</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

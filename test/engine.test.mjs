@@ -1,0 +1,404 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Lexicon, findWords } from '../js/lexicon.js';
+import { VALUES } from '../js/letters.js';
+import { Game, COLS, ROWS, CELLS, TUNING, around, lines, touching, powerFor } from '../js/engine.js';
+
+const SMALL = new Lexicon([
+  'ant', 'cat', 'cats', 'eat', 'heart', 'hearts', 'honey', 'quit', 'quiz', 'rat',
+  'rate', 'rates', 'sat', 'scat', 'stat', 'stinger', 'stingers', 'tea', 'teas', 'zap',
+].join('\n'));
+
+// Boards for testing words: no bee comes unless a test sends for one.
+const QUIET = { ...TUNING, lowTiles: 0, bareTiles: 0, hurry: 1e9, pace: [1e9] };
+
+/** A quiet game with this board. Columns are written bottom letter first. */
+function board(columns, lexicon = SMALL, tuning = QUIET) {
+  const game = Game.create(lexicon, { seed: 7, tuning });
+  game.s.columns = Array.from({ length: COLS }, (_, col) => (columns[col] || []).map((entry, row) => {
+    const [ch, power = null] = Array.isArray(entry) ? entry : [entry];
+    return { id: game.s.nextId++, ch, power, y: row, vy: 0, hold: 0 };
+  }));
+  game.s.bees = [];
+  game.s.spawnIn = 1e9;
+  return game;
+}
+
+const ids = (game, cells) => cells.map(([col, row]) => game.tileAt(col, row).id);
+const letters = (game) => game.s.columns.map((column) => column.map((t) => t.ch).join(''));
+const settle = (game, seconds = 2) => { for (let t = 0; t < seconds; t += 1 / 60) game.update(1 / 60); };
+
+// ------------------------------------------------------------------ lexicon
+
+test('the dictionary accepts whole words only', () => {
+  for (const word of ['ant', 'cats', 'stingers', 'zap']) assert.ok(SMALL.has(word), word);
+  for (const word of ['', 'an', 'ca', 'catsx', 'sting', 'zzz', 'aaa', 'zapp']) assert.ok(!SMALL.has(word), word);
+});
+
+test('wild tiles match any letter, and qu counts as two', () => {
+  assert.equal(SMALL.match(['c', null, 't']), 'cat');
+  assert.ok(['cat', 'eat', 'rat', 'sat'].includes(SMALL.match([null, 'a', 't'])));
+  assert.equal(SMALL.match([null, null, null, null, 'y']), 'honey');
+  assert.equal(SMALL.match(['qu', 'i', null]), 'quit');
+  assert.equal(SMALL.match(['z', null, 'z']), null);
+  assert.equal(SMALL.match([]), null);
+});
+
+test('Windows line endings and a missing final newline do no harm', () => {
+  const lexicon = new Lexicon('bee\r\nhive\r\nwax');
+  assert.equal(lexicon.size, 3);
+  assert.ok(lexicon.has('bee') && lexicon.has('hive') && lexicon.has('wax'));
+});
+
+test('a starred word counts but is never suggested', () => {
+  const lexicon = new Lexicon('dip\nmap\nmapped*\nnip*\n');
+  assert.ok(lexicon.has('nip') && lexicon.has('mapped') && lexicon.has('dip'));
+  assert.ok(lexicon.suggests('dip') && lexicon.suggests('map'));
+  assert.ok(!lexicon.suggests('nip') && !lexicon.suggests('mapped') && !lexicon.suggests('mapp'));
+  assert.equal(lexicon.match(['n', 'i', 'p']), 'nip');
+  assert.equal(lexicon.match([null, 'i', 'p']), 'dip', 'a wild tile prefers an everyday word');
+  assert.equal(lexicon.match(['n', null, 'p']), 'nip', 'but takes the other kind when it must');
+});
+
+// ----------------------------------------------------------------- geometry
+
+const centre = (col, row) => ({ x: col * Math.sqrt(3) / 2, y: row + (col % 2 === 0 ? 0.5 : 0) });
+const everyCell = [];
+for (let col = 0; col < COLS; col++) for (let row = 0; row < ROWS; row++) everyCell.push([col, row]);
+
+test('neighbours are exactly the cells one hexagon away', () => {
+  for (const [col, row] of everyCell) {
+    const here = centre(col, row);
+    const expected = everyCell.filter(([c, r]) => {
+      const there = centre(c, r);
+      return Math.abs(Math.hypot(here.x - there.x, here.y - there.y) - 1) < 1e-9;
+    }).map(String).sort();
+    assert.deepEqual(around(col, row).map(String).sort(), expected, `${col},${row}`);
+    for (const [c, r] of around(col, row)) assert.ok(touching({ col: c, row: r }, { col, row }));
+  }
+});
+
+test('lightning lines are exactly the three straight lines through a cell', () => {
+  for (const [col, row] of everyCell) {
+    const here = centre(col, row);
+    const expected = everyCell.filter(([c, r]) => {
+      if (c === col && r === row) return false;
+      const there = centre(c, r);
+      const angle = Math.atan2(there.y - here.y, there.x - here.x) / (Math.PI / 6);
+      return Math.abs(angle - Math.round(angle)) < 1e-9 && Math.round(angle) % 2 !== 0;
+    }).map(String).sort();
+    assert.deepEqual(lines(col, row).map((cell) => String([cell.col, cell.row])).sort(), expected, `${col},${row}`);
+  }
+});
+
+// -------------------------------------------------------------------- words
+
+test('a word clears its letters and the ones above fall', () => {
+  const game = board([['c', 'x'], ['a', 'a'], ['t', 'z']]);
+  const result = game.submit(ids(game, [[0, 0], [1, 1], [2, 0]]));
+  assert.equal(result.ok, true);
+  assert.equal(result.text, 'cat');
+  assert.equal(result.power, null);
+  assert.equal(result.points, 10 * (VALUES.c + VALUES.a + VALUES.t));
+  settle(game);
+  assert.deepEqual(letters(game).slice(0, 3), ['x', 'a', 'z']);
+  game.s.columns.flat().forEach((tile) => assert.ok(Number.isInteger(tile.y)));
+});
+
+test('nothing changes for a word that is short, unknown, broken or repeats a tile', () => {
+  const game = board([['c', 't'], ['a'], ['t'], ['s']]);
+  const before = JSON.stringify(game.s);
+  const [c, topT] = ids(game, [[0, 0], [0, 1]]);
+  const [a] = ids(game, [[1, 0]]);
+  const [t] = ids(game, [[2, 0]]);
+  const [s] = ids(game, [[3, 0]]);
+  for (const path of [[], [c], [c, a], [t, a, c], [c, t, a], [c, a, a], [s, t, a, t], [c, a, s], [c, a, 999999]]) {
+    assert.equal(game.submit(path).ok, false, String(path));
+  }
+  assert.equal(JSON.stringify(game.s), before);
+  assert.ok(game.submit([c, a, t]).ok);
+  assert.ok(topT);
+});
+
+test('longer words leave their last letter behind, charged', () => {
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 12].map(powerFor),
+    [null, 'honey', 'bomb', 'bolt', 'queen', 'queen', 'queen']);
+  const game = board([['r'], ['a'], ['t'], ['e'], ['s']]);
+  const last = game.tileAt(4, 0).id;
+  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]));
+  assert.equal(result.power, 'bomb');
+  assert.deepEqual(letters(game), ['', '', '', '', 's', '', '']);
+  assert.equal(game.tileAt(4, 0).id, last);
+  assert.equal(game.tileAt(4, 0).power, 'bomb');
+  assert.equal(game.s.made.bomb, 1);
+});
+
+test('qu is one tile and two letters', () => {
+  const game = board([['qu'], ['i'], ['t']]);
+  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
+  assert.equal(result.text, 'quit');
+  assert.equal(result.length, 4);
+  assert.equal(result.power, 'honey');
+  assert.equal(result.points, 10 * (VALUES.qu + VALUES.i + VALUES.t) * 2);
+});
+
+test('honey doubles the word, and two honeys double it twice', () => {
+  const one = board([['c'], [['a', 'honey']], ['t']]);
+  assert.equal(one.submit(ids(one, [[0, 0], [1, 0], [2, 0]])).points, 2 * 10 * 5);
+  const two = board([[['c', 'honey']], [['a', 'honey']], ['t']]);
+  assert.equal(two.submit(ids(two, [[0, 0], [1, 0], [2, 0]])).points, 4 * 10 * 5);
+});
+
+test('a bomb pops the letters around it and scores them', () => {
+  const game = board([['x', 'x', 'x'], ['c', 'a', 'x', 'j'], ['x', ['t', 'bomb'], 'x', 'k'], ['x', 'x', 'x', 'x'], ['v']]);
+  // c(1,0) a(1,1) t(2,1): the bomb at (2,1) touches (2,2) (2,0) (1,2) (1,1) (3,2) (3,1)
+  const result = game.submit(ids(game, [[1, 0], [1, 1], [2, 1]]));
+  assert.equal(result.text, 'cat');
+  assert.equal(result.extra, 5);
+  assert.equal(result.points, 50 + 5 * TUNING.blastPoints);
+  settle(game);
+  assert.deepEqual(letters(game).slice(0, 5), ['xxx', 'j', 'k', 'xx', 'v']);
+});
+
+test('lightning clears its column and both diagonals', () => {
+  const full = Array.from({ length: COLS }, () => Array(ROWS).fill('x'));
+  full[2][3] = 'c';
+  full[3][3] = ['a', 'bolt'];
+  full[4][3] = 't';
+  const game = board(full);
+  const result = game.submit(ids(game, [[2, 3], [3, 3], [4, 3]]));
+  assert.equal(result.ok, true);
+  const zapped = new Set(lines(3, 3).map(({ col, row }) => `${col},${row}`));
+  for (const key of ['2,3', '4,3']) zapped.delete(key);
+  assert.equal(result.extra, zapped.size);
+  assert.equal(game.s.columns[3].length, 0);
+});
+
+test('one blast sets off another, and a caught honey still doubles', () => {
+  const game = board([['c'], [['a', 'bomb']], ['t', ['x', 'bomb'], 'z'], ['x', 'x', 'x'], []]);
+  // The bomb at (1,0) touches (2,0) and (0,0) only, so reach the second through (1,1).
+  game.s.columns[1].push({ id: game.s.nextId++, ch: 'x', power: 'bomb', y: 1, vy: 0, hold: 0 });
+  game.s.columns[1].push({ id: game.s.nextId++, ch: 'x', power: 'honey', y: 2, vy: 0, hold: 0 });
+  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
+  // (1,0) pops (1,1), which pops (1,2) honey and (2,1) bomb, which pops (2,2), (3,1), (3,2).
+  assert.equal(result.times, 2);
+  assert.equal(result.extra, 6);
+  assert.equal(result.points, (50 + 6 * TUNING.blastPoints) * 2);
+  settle(game);
+  assert.deepEqual(letters(game).slice(0, 4), ['', '', '', 'x']);
+});
+
+test('the queen is wild and clears the hive', () => {
+  const full = Array.from({ length: COLS }, () => ['x', 'x', 'x']);
+  full[0][0] = 'c';
+  full[1][0] = ['v', 'queen'];
+  full[2][0] = 't';
+  const game = board(full);
+  const path = ids(game, [[0, 0], [1, 0], [2, 0]]);
+  assert.equal(game.preview(path).text, 'cat');
+  const result = game.submit(path);
+  assert.equal(result.extra, COLS * 3 - 3);
+  assert.equal(game.count, 0);
+  assert.equal(result.emptied, true);
+});
+
+test('a queen that ends a long word becomes the letter it stood for', () => {
+  const game = board([['h'], ['e'], ['a'], ['r'], [['x', 'queen']]]);
+  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]));
+  assert.equal(result.text, 'heart');
+  assert.deepEqual([game.tileAt(4, 0).ch, game.tileAt(4, 0).power], ['t', 'bomb']);
+});
+
+test('the letter left behind survives the blast from its own word', () => {
+  const game = board([['r'], ['a'], ['t'], [['e', 'bomb']]]);
+  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0]]));
+  assert.equal(result.text, 'rate');
+  assert.deepEqual([game.tileAt(3, 0).ch, game.tileAt(3, 0).power], ['e', 'honey']);
+});
+
+// ------------------------------------------------------------------- levels
+
+test('levels rise with letters spelled, not letters blasted', () => {
+  const game = board([['c'], [['a', 'queen']], ['t', 'x', 'x', 'x', 'x', 'x', 'x', 'x'], Array(ROWS).fill('x')]);
+  game.s.cleared = game.goal - 4;
+  game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
+  assert.equal(game.s.level, 1);
+  game.s.columns = board([['c'], ['a'], ['t']]).s.columns;
+  assert.equal(game.submit(ids(game, [[0, 0], [1, 0], [2, 0]])).levels, 1);
+  assert.equal(game.s.level, 2);
+  assert.equal(game.s.cleared, 2);
+});
+
+test('every level is at least as fast as the one before', () => {
+  const game = Game.create(SMALL);
+  let last = Infinity;
+  for (let level = 1; level <= 60; level++) {
+    game.s.level = level;
+    assert.ok(game.pace <= last && game.pace >= TUNING.fastest, `level ${level}`);
+    last = game.pace;
+  }
+  assert.equal(last, TUNING.fastest);
+});
+
+// ------------------------------------------------------------------ falling
+
+test('bees keep dropping letters, and a full hive ends the game after the countdown', () => {
+  const game = Game.create(SMALL, { seed: 3 });
+  const seen = new Set();
+  let fullAt = null;
+  let overAt = null;
+  for (let t = 0; t < 400 && overAt === null; t += 1 / 60) {
+    game.update(1 / 60);
+    for (const event of game.events) seen.add(event.type);
+    if (game.events.some((e) => e.type === 'full')) fullAt = t;
+    if (game.s.over) overAt = t;
+    game.events.length = 0;
+    assert.ok(game.s.columns.every((column) => column.length <= ROWS));
+  }
+  assert.ok(['bee', 'drop', 'land', 'full', 'over'].every((type) => seen.has(type)), [...seen].join());
+  assert.equal(game.count, CELLS);
+  assert.ok(Math.abs(overAt - fullAt - TUNING.grace) < 0.1, `${overAt - fullAt}`);
+});
+
+test('a word made during the countdown saves the game', () => {
+  const full = Array.from({ length: COLS }, () => Array(ROWS).fill('x'));
+  [full[0][0], full[1][0], full[2][0]] = ['c', 'a', 't'];
+  const game = board(full);
+  game.s.spawnIn = 0;
+  settle(game, 6);
+  assert.equal(game.s.full, true);
+  const left = game.s.grace;
+  assert.ok(left < TUNING.grace);
+  assert.ok(game.submit(ids(game, [[0, 0], [1, 0], [2, 0]])).ok);
+  settle(game, 1);
+  assert.equal(game.s.full, false);
+  assert.equal(game.s.over, false);
+  assert.ok(game.s.grace > left);
+});
+
+test('at any speed, one short word during the countdown is enough', () => {
+  for (const level of [1, 8, 16, 30]) {
+    for (const [word, cells] of [['cat', ['c', 'a', 't']], ['quit', ['qu', 'i', 't']]]) {
+      const full = Array.from({ length: COLS }, () => Array(ROWS).fill('x'));
+      cells.forEach((ch, col) => { full[col][0] = ch; });
+      full[6].pop();
+      const game = board(full, SMALL, TUNING);
+      Object.assign(game.s, { level, spawnIn: 0 });
+      while (!game.s.full) game.update(1 / 60);
+      settle(game, 2);
+      assert.ok(game.submit(ids(game, cells.map((_, col) => [col, 0]))).ok, word);
+      game.events.length = 0;
+      settle(game, 1);
+      assert.ok(game.events.some(({ type }) => type === 'freed'), `${word} at level ${level}`);
+    }
+  }
+});
+
+test('a countdown that runs out mid-word waits for the finger, but not for ever', () => {
+  const full = () => {
+    const game = board(Array.from({ length: COLS }, () => Array(ROWS).fill('x')));
+    game.s.spawnIn = 0;
+    game.s.grace = 0.5;
+    return game;
+  };
+  const waits = (busy) => {
+    const game = full();
+    let t = 0;
+    while (!game.s.over && t < 60) { game.update(1 / 60, { busy }); t += 1 / 60; }
+    return t;
+  };
+  const extra = waits(true) - waits(false);
+  assert.ok(extra > 1.9 && extra < 2.1, `${extra}`);
+});
+
+test('a nearly empty hive refills quickly', () => {
+  const game = board([], SMALL, TUNING);
+  game.s.spawnIn = 3;
+  let t = 0;
+  while (game.count < TUNING.lowTiles - 2 && t < 30) { game.update(1 / 60); t += 1 / 60; }
+  assert.ok(t < 8, `took ${t.toFixed(1)} seconds`);
+});
+
+test('the bees also hurry when there is no word to find', () => {
+  const letters = (first) => {
+    const game = board(Array.from({ length: COLS }, (_, col) => [first[col] ?? 'x', 'x', 'x']), SMALL, TUNING);
+    game.s.spawnIn = 3;
+    for (let i = 0; i < 60 * 3; i++) game.update(1 / 60);
+    return game.count;
+  };
+  const before = COLS * 3;
+  assert.equal(letters('cat'), before);
+  assert.ok(letters('') >= before + 4, `${letters('')}`);
+});
+
+// ------------------------------------------------------------------- saving
+
+test('a saved game carries on exactly where it stopped', () => {
+  const run = (game, seconds) => { for (let i = 0; i < seconds * 60; i++) game.update(1 / 60); };
+  const first = Game.create(SMALL, { seed: 11 });
+  run(first, 9.3);
+  const copy = Game.restore(SMALL, JSON.parse(JSON.stringify(first.s)));
+  run(first, 20);
+  run(copy, 20);
+  assert.deepEqual(copy.s, first.s);
+});
+
+test('damaged or finished saves are refused, not crashed on', () => {
+  const good = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 5 }).s));
+  assert.ok(Game.restore(SMALL, structuredClone(good)));
+  for (const bad of [
+    null, undefined, 5, 'x', {}, [], { ...good, v: 0 }, { ...good, over: true }, { ...good, columns: [] },
+    { ...good, score: 'lots' }, { ...good, level: 0 }, { ...good, bees: null },
+    { ...good, columns: good.columns.map(() => [{ id: 1, ch: '!', y: 0 }]) },
+  ]) assert.equal(Game.restore(SMALL, bad), null, JSON.stringify(bad)?.slice(0, 60));
+});
+
+// --------------------------------------------------------------- everything
+
+test('findWords only reports paths the rules accept', () => {
+  const game = Game.create(SMALL, { seed: 21 });
+  settle(game, 3);
+  const words = game.words();
+  assert.ok(words.length);
+  for (const { word, path } of words) {
+    const { ok, text } = game.preview(path);
+    assert.deepEqual([ok, text], [true, word]);
+  }
+  assert.ok(findWords(SMALL, []).length === 0);
+});
+
+test('hundreds of random plays never break the board', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const game = Game.create(SMALL, { seed });
+    let score = 0;
+    for (let step = 0; step < 2500 && !game.s.over; step++) {
+      game.update(1 / 30);
+      game.events.length = 0;
+      if (step % 7 === 0) {
+        // Hand out charges so chains, wilds and big clears all get exercised.
+        const tiles = game.s.columns.flat();
+        const tile = tiles[Math.floor(game.random() * tiles.length)];
+        if (tile) tile.power = ['honey', 'bomb', 'bolt', 'queen'][Math.floor(game.random() * 4)];
+      }
+      if (step % 20 === 0) {
+        const words = game.words({ limit: 40 });
+        if (words.length) {
+          const before = game.count;
+          const { path } = words[Math.floor(game.random() * words.length)];
+          const result = game.submit(path);
+          assert.equal(result.ok, true);
+          assert.equal(game.count, before - result.gone.length);
+        }
+      }
+      const tiles = game.s.columns.flat();
+      assert.equal(new Set(tiles.map((t) => t.id)).size, tiles.length);
+      game.s.columns.forEach((column) => column.forEach((tile, row) => {
+        assert.ok(tile.y >= row - 1e-9, 'a letter sank below its place');
+        if (row) assert.ok(tile.y >= column[row - 1].y + 1 - 1e-9, 'two letters overlap');
+      }));
+      assert.ok(game.s.score >= score);
+      score = game.s.score;
+      assert.ok(Number.isFinite(game.s.grace) && game.s.spawnIn >= 0);
+    }
+  }
+});
