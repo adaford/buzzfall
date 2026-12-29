@@ -50,14 +50,16 @@ async function refresh() {
 
 /**
  * For about ten minutes after a push, GitHub can hand out a mixture of old and
- * new files. It dates every file of one push alike, so a mixture shows: keep
- * the copy we have and look again next time. A mixture that lasts for an hour
- * is no such thing, only a server that dates its files some other way.
+ * new files. It dates all files of one push within a few seconds, so a mixture
+ * shows: keep the copy we have and look again next time. A mixture that lasts
+ * for an hour is no such thing, only a server that dates its files differently.
  */
 async function checkOneVersion(cache, files) {
-  const dates = [...new Set(files.map(({ date }) => date))];
-  if (dates.length === 1) return;
-  const mixture = dates.sort().join(' + ');
+  const dates = files.map(({ date }) => Date.parse(date));
+  const oldest = Math.min(...dates);
+  const newest = Math.max(...dates);
+  if (!(newest - oldest > 30 * 1000)) return; // also when there are no dates
+  const mixture = `${oldest} + ${newest}`;
   const note = await (await cache.match('mixture'))?.json();
   if (note?.mixture !== mixture) {
     await cache.put('mixture', new Response(JSON.stringify({ mixture, since: Date.now() })));
