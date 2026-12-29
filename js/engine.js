@@ -24,17 +24,17 @@ export const POWERS = [
 export const TUNING = {
   startRows: 3,
   // Seconds between letters, by level. After the table it shrinks by `tail`.
-  // Simulated players last about 6 minutes (casual), 9 (average), 15 (expert).
+  // Simulated players last about 6 minutes (casual), 8 (average), 16 (expert).
   pace: [3, 2.4, 2, 1.68, 1.42, 1.22, 1.06, 0.93, 0.82, 0.73],
   tail: 0.915,
   fastest: 0.28,
   goal: (level) => 18 + 4 * level,
-  // Below this many letters, or with no word left to find, the bees hurry, so
-  // nobody has to wait or hunt in vain.
-  lowTiles: 14,
+  // Below this many letters (the opening three rows), or with no word left to
+  // find, the bees hurry, so nobody has to wait or hunt in vain.
+  lowTiles: 21,
   hurry: 0.42,
   // Nearly empty, usually after a queen: a whole swarm brings the next ones.
-  bareTiles: 8,
+  bareTiles: 12,
   swarm: 0.16,
   // Bees sent beyond the last free cell. The shortest word, "quit" with its Qu
   // tile, frees two cells, so any word made in time stops the countdown.
