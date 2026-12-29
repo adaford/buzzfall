@@ -308,7 +308,7 @@ h2 { font-weight: 700; font-size: 27px; line-height: 1.1; }
 .missed b { text-transform: uppercase; font-weight: 700; }
 
 #turn { display: none; }
-@media (orientation: landscape) and (max-height: 480px) {
+@media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
   #turn {
     display: grid; place-items: center;
     position: absolute; inset: 0;
