@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Lexicon } from '../js/lexicon.js';
-import { Game, COLS } from '../js/engine.js';
+import { Game } from '../js/engine.js';
+import { COLS } from '../js/hex.js';
 import { Drag, joins } from '../js/drag.js';
 
 const WORDS = new Lexicon(['cart', 'cat', 'cats', 'rat', 'star', 'start'].join('\n'));
@@ -79,6 +80,16 @@ test('but a letter taken back stays off when the rest can still make a word', ()
   t.ch = 't';
   for (const tile of [id.c, id.a, id.t, id.a, t.id]) drag.touch(tile);
   assert.equal(game.parts(drag.path).join(''), 'cat');
+});
+
+test('a letter carried off after it was taken back is forgotten', () => {
+  // C, A, back to C. Then a bee takes the A, and the finger goes on to the T.
+  const { game, id } = ring();
+  const drag = new Drag(game);
+  for (const name of 'cac') drag.touch(id[name]);
+  game.take(game.find(id.a), 'helper');
+  assert.equal(drag.touch(id.t), 'pick');
+  assert.equal(game.parts(drag.path).join(''), 'ct');
 });
 
 test('letters that lead nowhere are still picked, so a wrong word can be seen', () => {

@@ -72,10 +72,15 @@ export class Lexicon {
    * Resolve a list of tiles' letters to a word. Each entry is a string of one
    * or more letters, or null for a wild tile, which prefers everyday words.
    * Returns the word or null.
+   * @param {(word: string) => boolean} [accept] turns down words that do not count
    */
-  match(parts) {
-    return this.#walk(parts, (lo, depth) => (this.#isEveryday(lo, depth) ? this.word(lo) : null))
-      ?? this.#walk(parts, (lo, depth) => (this.endsAt(lo, depth) ? this.word(lo) : null));
+  match(parts, accept = () => true) {
+    const found = (isGood) => (lo, depth) => {
+      const word = isGood(lo, depth) ? this.word(lo) : null;
+      return word && accept(word) ? word : null;
+    };
+    return this.#walk(parts, found((lo, depth) => this.#isEveryday(lo, depth)))
+      ?? this.#walk(parts, found((lo, depth) => this.endsAt(lo, depth)));
   }
 
   /** True when some word starts with these letters. */
@@ -114,10 +119,10 @@ export class Lexicon {
  *
  * @param {Lexicon} lexicon
  * @param {{letters: string|null, links: number[]}[]} cells the board as a graph
- * @param {{min?: number, max?: number, limit?: number}} [options]
+ * @param {{min?: number, max?: number, limit?: number, accept?: (word: string) => boolean}} [options]
  * @returns {{word: string, path: number[]}[]} one path per distinct word
  */
-export function findWords(lexicon, cells, { min = 3, max = 10, limit = Infinity } = {}) {
+export function findWords(lexicon, cells, { min = 3, max = 10, limit = Infinity, accept = () => true } = {}) {
   const found = new Map();
   const used = new Uint8Array(cells.length);
   const path = [];
@@ -152,7 +157,7 @@ export function findWords(lexicon, cells, { min = 3, max = 10, limit = Infinity 
   const extend = (links, lo, hi, depth) => {
     if (depth >= min && lexicon.endsAt(lo, depth)) {
       const word = lexicon.word(lo);
-      if (!found.has(word)) found.set(word, path.slice());
+      if (!found.has(word) && accept(word)) found.set(word, path.slice());
     }
     if (depth >= max) return;
     for (const link of links) if (!used[link]) visit(link, lo, hi, depth);

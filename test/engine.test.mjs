@@ -2,15 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Lexicon, findWords } from '../js/lexicon.js';
 import { VALUES } from '../js/letters.js';
-import { Game, COLS, ROWS, CELLS, GIFTS, TUNING, around, dropHeight, lines, touching, powerFor } from '../js/engine.js';
+import { Game, GIFTS, TUNING, powerFor } from '../js/engine.js';
+import { COLS, ROWS, CELLS, around, dropHeight, lines, touching } from '../js/hex.js';
+import { RULES } from '../js/perks.js';
 
 const SMALL = new Lexicon([
   'ant', 'cat', 'cats', 'eat', 'heart', 'hearts', 'honey', 'quit', 'quiz', 'rat',
   'rate', 'rates', 'sat', 'scat', 'stat', 'stinger', 'stingers', 'tea', 'teas', 'zap',
 ].join('\n'));
 
-// Boards for testing words: no bee comes unless a test sends for one.
-const QUIET = { ...TUNING, lowTiles: 0, bareTiles: 0, hurry: 1e9, pace: [1e9] };
+// Boards for testing words: no bee, challenge or shuffle comes unless a test
+// sends for one.
+const QUIET = { ...TUNING, lowTiles: 0, bareTiles: 0, hurry: 1e9, pace: [1e9], askFirst: 1e9, stuck: 1e9 };
 
 /** A quiet game with this board. Columns are written bottom letter first. */
 function board(columns, lexicon = SMALL, tuning = QUIET) {
@@ -300,7 +303,7 @@ test('bees keep dropping letters, and a full hive ends the game after the countd
   }
   assert.ok(['bee', 'drop', 'land', 'full', 'over'].every((type) => seen.has(type)), [...seen].join());
   assert.equal(game.count, CELLS);
-  assert.ok(Math.abs(overAt - fullAt - TUNING.grace) < 0.1, `${overAt - fullAt}`);
+  assert.ok(Math.abs(overAt - fullAt - RULES.grace) < 0.1, `${overAt - fullAt}`);
 });
 
 test('a word made during the countdown saves the game', () => {
@@ -311,7 +314,7 @@ test('a word made during the countdown saves the game', () => {
   settle(game, 6);
   assert.equal(game.s.full, true);
   const left = game.s.grace;
-  assert.ok(left < TUNING.grace);
+  assert.ok(left < RULES.grace);
   assert.ok(game.submit(ids(game, [[0, 0], [1, 0], [2, 0]])).ok);
   settle(game, 1);
   assert.equal(game.s.full, false);
@@ -325,7 +328,7 @@ test('bees that waited fly to the free cells before they let go', () => {
   // started just in time, and the clock has already run out.
   const full = Array.from({ length: COLS }, () => Array(ROWS).fill('x'));
   [full[0][0], full[0][1], full[1][0]] = ['qu', 'i', 't'];
-  const game = board(full, SMALL, TUNING);
+  const game = board(full, SMALL, { ...TUNING, stuck: 1e9 });
   game.s.spawnIn = 0;
   settle(game, 6);
   const line = game.s.bees.filter((bee) => bee.waiting);
@@ -383,13 +386,13 @@ test('a countdown that runs out mid-word waits for the finger, but not for ever'
     game.s.grace = 0.5;
     return game;
   };
-  const waits = (busy) => {
+  const waits = (path) => {
     const game = full();
     let t = 0;
-    while (!game.s.over && t < 60) { game.update(1 / 60, { busy }); t += 1 / 60; }
+    while (!game.s.over && t < 60) { game.update(1 / 60, { path }); t += 1 / 60; }
     return t;
   };
-  const extra = waits(true) - waits(false);
+  const extra = waits([1, 2]) - waits([]);
   assert.ok(extra > 1.9 && extra < 2.1, `${extra}`);
 });
 

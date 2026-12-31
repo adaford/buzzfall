@@ -1,43 +1,51 @@
-// The page: screens, touch, sound cues and the frame loop. Rules live in
-// engine.js and drawing in render.js.
+// The page: where you are, touch, and the frame loop. The rules live in
+// engine.js, drawing in render.js, the row at the top in hud.js and what the
+// cards say in cards.js.
 
-import { Drag } from './drag.js';
-import { Game, MIN_WORD, POWERS, TUNING } from './engine.js';
-import { Lexicon } from './lexicon.js';
-import { LANE, Renderer } from './render.js';
-import { SpriteSheet } from './sprites.js';
 import { hush, play, setSound, unlock } from './audio.js';
-import { loadGame, record, remember, saveGame } from './store.js';
-
-const $ = (id) => document.getElementById(id);
-const number = (n) => n.toLocaleString('en-US');
+import * as cards from './cards.js';
+import { Drag } from './drag.js';
+import { Game } from './engine.js';
+import { Fx } from './fx.js';
+import { goalText } from './goals.js';
+import * as hud from './hud.js';
+import { icon } from './icons.js';
+import { LEVEL_COUNT, easier, isHard, levelAt, parseLevel } from './levels.js';
+import { Lexicon } from './lexicon.js';
+import { MapView, PER_WORLD, worldOf } from './map.js';
+import { $, forgetPictures, middle, number } from './pictures.js';
+import { rankFor } from './ranks.js';
+import { LANE, Renderer } from './render.js';
+import {
+  allStars, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsOf,
+} from './store.js';
+import { WORLDS } from './worlds.js';
 
 const PRAISE = { 5: 'Sweet!', 6: 'Bee-autiful!', 7: 'Un-bee-lievable!' };
-const POWER_TEXT = {
-  honey: ['4 letters', 'Honey: double points'],
-  bomb: ['5 letters', 'Bomb: pops the letters around it'],
-  bolt: ['6 letters', 'Lightning: clears three lines'],
-  queen: ['7 or more', 'Queen: any letter you like, and clears the hive'],
+// Said once, when the player makes the first of each.
+const FIRST = {
+  honey: ['A Honey letter!', 'Use it for double points'],
+  bomb: ['A Bomb letter!', 'Use it to blow up what is near'],
+  bolt: ['A Lightning letter!', 'Use it to clear three lines'],
+  queen: ['The Queen!', 'She is any letter you like'],
 };
-
-// A new time of day for each level.
-const SKIES = [
-  { sky1: '#7cc8ff', sky2: '#dff4ff', far: '#9fd68a', near: '#5fb04f', sun: '#fff6c8', y: '16%', stars: 0 },
-  { sky1: '#48b1ff', sky2: '#c4ecff', far: '#86cc66', near: '#46a03a', sun: '#fffbe6', y: '9%', stars: 0 },
-  { sky1: '#ffb35c', sky2: '#ffeab8', far: '#c6b452', near: '#8b9b3c', sun: '#fff1b0', y: '26%', stars: 0 },
-  { sky1: '#e4567c', sky2: '#ffc585', far: '#a5566e', near: '#6d3f5e', sun: '#ffd98a', y: '42%', stars: 0 },
-  { sky1: '#443a8a', sky2: '#e08ba6', far: '#594a88', near: '#352f63', sun: '#ffb9a0', y: '56%', stars: 0.4 },
-  { sky1: '#0f1942', sky2: '#3a5497', far: '#253a72', near: '#15214a', sun: '#f3f1dc', y: '14%', stars: 1 },
-  { sky1: '#6a7bd0', sky2: '#ffd2ba', far: '#8792ba', near: '#53668f', sun: '#ffe2c4', y: '44%', stars: 0.15 },
-];
 
 const canvas = $('board');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const renderer = new Renderer(canvas, { calm });
+const fx = new Fx($('fx'), { calm });
+const map = new MapView($('map-land'), { onPick: pick, isHard, calm, onLocked: () => play('bad') });
 
 let lexicon = null;
 let game = null;
-let mode = 'menu'; // menu, playing, paused, over
+let place = 'home'; // home, map or board
+let mode = ''; // on the board: playing, paused, ending (it is decided) or done
+let card = null; // the card on top
+let under = null; // the one below it, while looking something up
+let stage = null; // the level on the card
+let visit = 0; // goes up with every change of place
+let world = -1;
+
 let drag = null; // the letters picked so far
 let look = null; // what they spell
 let pointer = null; // the finger being followed
@@ -45,15 +53,18 @@ let last = null; // its previous position
 let idle = 0; // seconds since the last word
 let hint = null;
 let guide = null;
-let overFor = null;
-let shown = 0; // the score on screen, which counts up
+let helpers = []; // where the letters were that helped the goal along
+let wax = []; // the cells that still had honey when we last looked
+let lostFor = null; // seconds since the hive was lost
+let restFor = 0; // seconds since anything last moved
+let tally = null; // the score counting up on the card of a win
 let beat = 0;
-let bubbleTimer = 0;
-let helpThen = null;
+let coachTimer = 0;
 let legendFits = false;
-let failed = false; // the words did not arrive
+let unloaded = false; // the words did not arrive
 let openedAt = -Infinity; // when the screen last changed
 let logoSpace = { top: 60, height: 260 }; // where the start screen leaves room
+const rolled = new Set(); // levels whose perks have been revealed
 
 // ----------------------------------------------------------------- loading
 
@@ -75,49 +86,24 @@ async function load() {
 }
 
 async function start() {
-  showMenu();
+  paintHome();
+  layout();
   try {
     await load();
   } catch {
-    failed = true;
+    unloaded = true;
   }
-  if ($('help').hidden) showMenu();
+  if (place === 'home') paintHome();
+  setTimeout(() => place === 'home' && updateMap(), 400); // so that it opens at once
 }
 
 /** Paint all the artwork afresh: the font has come, or Safari lost some. */
 function paint() {
-  gains.clear();
-  paintMenus();
+  forgetPictures();
+  hud.paintLegend();
+  if (card === 'help') cards.help();
   renderer.repaint();
   layout();
-}
-
-/** Pictures for the menus, made from the same tiles as the board. */
-function paintMenus() {
-  const sheet = new SpriteSheet(40, 2);
-  const picture = (ch, style, power) => {
-    const image = new Image();
-    image.alt = '';
-    image.src = sheet.tile(ch, style, power).toDataURL();
-    return image;
-  };
-  $('help-word').replaceChildren(...['b', 'e', 'e', 's'].map((ch) => picture(ch, 'valid', null)));
-  const order = [...POWERS].reverse();
-  $('help-powers').replaceChildren(...order.map(({ power }) => {
-    const item = document.createElement('li');
-    const [when, what] = POWER_TEXT[power];
-    const label = document.createElement('span');
-    label.textContent = when;
-    const text = document.createElement('p');
-    text.textContent = what;
-    item.append(label, picture('s', power, power), text);
-    return item;
-  }));
-  $('legend').replaceChildren(...order.map(({ from, power }) => {
-    const chip = document.createElement('div');
-    chip.append(power === 'queen' ? `${from}+` : `${from}`, picture('s', power, power));
-    return chip;
-  }));
 }
 
 // ------------------------------------------------------------------ layout
@@ -131,18 +117,24 @@ function layout() {
   if ($('turn').offsetParent) pause(); // the phone is on its side
   const bar = $('hud').getBoundingClientRect().bottom;
   const safe = parseFloat(getComputedStyle($('sky')).paddingBottom) || 0;
-  renderer.layout({ width, height, top: bar + 2, bottom: height - Math.max(safe, 6) - 6 });
+  renderer.layout({ width, height, top: bar + 2, bottom: height - Math.max(safe + 6, 22) }); // clear of the .tint
 
   // The word being spelled goes above the bees where there is room, with the
-  // reminder of the powers. Otherwise it covers the score while you drag.
+  // reminder of the powers. Otherwise it covers the goal while you drag.
   const space = renderer.top - renderer.cell * LANE - bar;
   legendFits = space > 54;
   $('legend').style.top = `${bar + (space - 38) / 2}px`;
-  $('bubble').style.top = `${legendFits ? bar + (space - 50) / 2 : bar - 46}px`;
+  $('bubble').style.top = `${legendFits ? bar + (space - 50) / 2 : bar - $('goal').offsetHeight - 1}px`;
   $('app').classList.toggle('compact', !legendFits);
+  $('legend').hidden = !(place === 'board' && legendFits);
+
+  // The landmarks of a world peep out just above the comb.
+  const unit = Math.max(width, 420) / 400;
+  const lift = place === 'board' ? height - renderer.top - 155 * unit : 0;
+  $('scene').style.setProperty('--lift', `${Math.max(safe, lift)}px`);
+
   const { top, height: room } = document.querySelector('.logo-space').getBoundingClientRect();
   if (room) logoSpace = { top, height: room };
-  showBars();
   wake();
 }
 
@@ -153,40 +145,225 @@ function settle() {
   setTimeout(layout, 600);
 }
 
-function showBars() {
-  const inGame = mode !== 'menu';
-  $('hud').classList.toggle('off', !inGame);
-  $('legend').hidden = !(inGame && legendFits);
+/** Sky, landmarks and colours. */
+function setWorld(i) {
+  if (world === i) return;
+  world = i;
+  const { sky, ground, scene } = WORLDS[i];
+  const { style } = document.documentElement;
+  for (const key of ['sky1', 'sky2', 'sun', 'stars', 'clouds']) style.setProperty(`--${key}`, sky[key]);
+  style.setProperty('--sun-y', sky.y);
+  style.setProperty('--ground', ground);
+  $('scene').innerHTML = `<svg class="new" viewBox="0 0 400 260">${scene}</svg>`;
 }
 
-// ----------------------------------------------------------------- screens
+// ------------------------------------------------------------ getting about
 
-const SCREENS = ['menu', 'help', 'paused', 'over'];
-
-function show(name) {
-  if (name && $(name).hidden) openedAt = performance.now();
-  for (const id of SCREENS) $(id).hidden = id !== name;
-  if (name) $(name).scrollTop = 0;
+/** Do something in a while, unless the player has gone elsewhere by then. */
+function soon(seconds, run) {
+  const here = visit;
+  setTimeout(() => here === visit && run(), seconds * 1000);
 }
 
-function showMenu() {
-  mode = 'menu';
+/** Go somewhere behind a curtain of honeycomb. `prepare` gets it ready. */
+async function travel(to, prepare) {
+  play('whoosh');
+  await fx.wipe(() => arrive(to, prepare));
+  openedAt = performance.now();
+}
+
+function arrive(to, prepare) {
+  visit++;
+  place = to;
+  fx.clear();
+  open(null);
+  $('home').hidden = place !== 'home';
+  $('map').hidden = place !== 'map';
+  $('hud').classList.toggle('off', place !== 'board');
+  $('app').classList.toggle('map', place === 'map');
+  $('alarm').classList.remove('on');
+  $('app').classList.remove('dark');
+  $('coach').hidden = true;
+  document.documentElement.style.setProperty('--dusk', 0);
   game = null;
-  const saved = lexicon && Game.restore(lexicon, loadGame());
-  const stuck = failed || performance.now() > 12000; // as in index.html
-  $('continue').hidden = !saved;
+  mode = '';
+  prepare();
+  if (document.hidden) pause(); // they left while the curtain was closed
+  document.querySelector('meta[name=theme-color]').content = place === 'map' ? '#ffb327' : WORLDS[world].sky.sky1;
+  layout();
+}
+
+const CARDS = ['card', 'paused', 'won', 'lost', 'over', 'help', 'book'];
+
+/** Show a card, or none. */
+function open(name) {
+  card = name;
+  openedAt = performance.now();
+  for (const id of CARDS) $(id).hidden = id !== name;
+  if (name) $(name).scrollTop = 0;
+  if (name !== 'card') cards.stopReels();
+  map.rest(Boolean(name));
+}
+
+/** Instructions or the perk book, over whatever is open. */
+function lookUp(name) {
+  under = card;
+  cards[name]();
+  open(name);
+}
+
+function back() {
+  open(under);
+  under = null;
+}
+
+/** The second half of a double tap must not press a button on the next screen. */
+const tooSoon = () => fx.wiping || performance.now() - openedAt < 350;
+
+const saved = (kind) => lexicon && Game.restore(lexicon, loadGame(kind));
+const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
+
+// -------------------------------------------------------- the start screen
+
+const goHome = () => travel('home', paintHome).then(useNewVersion);
+
+function paintHome() {
+  const level = saved('level');
+  const n = level ? level.s.stage.n : nextLevel();
+  const stuck = unloaded || performance.now() > 12000; // as in index.html
   $('play').disabled = !lexicon && !stuck;
-  relabel($('play'), saved ? 'New game' : lexicon ? 'Play' : stuck ? 'Tap to try again' : 'Loading…');
-  $('play').classList.toggle('second', Boolean(saved));
-  $('menu-best').hidden = !record.best;
-  $('menu-best').textContent = `Best score ${number(record.best)}`;
+  $('play').innerHTML = lexicon ? `${level ? 'Continue' : 'Play'}<small>Level ${n}</small>` : stuck ? 'Tap to try again' : 'Loading…';
+  const endless = saved('endless');
+  const more = endless ? `Go on from ${number(endless.s.score)}` : record.best ? `Best ${number(record.best)}` : 'How long can you last?';
+  $('endless').hidden = !lexicon;
+  $('endless').innerHTML = `Endless<small>${more}</small>`;
+  $('rank').hidden = !allStars();
+  $('rank').innerHTML = `${icon('star')}${allStars()}<span>${rankFor(allStars()).name}</span>`;
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   $('install').hidden = !iPhone || installed;
-  setSky(1);
-  show('menu');
-  layout();
-  useNewVersion();
+  setWorld(worldOf(n));
+}
+
+/** How many stars to the next title. */
+function showNextRank() {
+  const { next, left } = rankFor(allStars());
+  if (!next) return;
+  $('rank').innerHTML = `${left} more ${icon('star')}<span>for ${next}</span>`;
+  soon(3, () => place === 'home' && paintHome());
+}
+
+// ----------------------------------------------------------------- the map
+
+const updateMap = () => map.update({ stars: progress.stars, current: nextLevel() });
+
+/**
+ * @param {object} [news]
+ * @param {number} [news.won] a level finished just now for the first time
+ * @param {boolean} [news.onward] show the next level right away
+ */
+async function goToMap({ won = 0, onward = false } = {}) {
+  const level = saved('level');
+  const n = level ? level.s.stage.n : nextLevel();
+  await travel('map', () => {
+    $('map-stars').innerHTML = `${icon('star')}${allStars()}`;
+    $('map-play').innerHTML = `${level ? 'Continue' : 'Play'}<small>Level ${n}</small>`;
+    $('map-find').hidden = true;
+    if (won) map.update({ stars: progress.stars.slice(0, won - 1), current: won });
+    else updateMap();
+    map.goTo(won || n);
+  });
+  const here = visit;
+  const quiet = openedAt; // whoever opens something meanwhile has other plans
+  if (won) {
+    updateMap();
+    play('fly', 0.2);
+    play('unlock_level', 1.15);
+    await map.advance(won);
+  }
+  if (onward && here === visit && quiet === openedAt) openLevel(n);
+}
+
+/** A level was tapped. */
+function pick(n) {
+  if (tooSoon() || card) return;
+  unlock();
+  play('tap');
+  if (saved('level')?.s.stage.n === n) playOn('level');
+  else openLevel(n);
+}
+
+/** Offer a button back to the player's own level when that is out of sight. */
+function lookForLevel() {
+  const { top, bottom } = $('map-land').querySelector('.map-now')?.getBoundingClientRect() ?? {};
+  $('map-find').hidden = top === undefined || (bottom > 60 && top < innerHeight - 60);
+  $('map-find').firstElementChild.style.rotate = bottom > 60 ? '-90deg' : '90deg'; // the arrow points left
+}
+
+/** The level, with a little help for someone who keeps losing it. */
+const prepare = (n) => easier(levelAt(n), lossesOn(n));
+
+/** The level of a game in progress that playing level n would end, or undefined. */
+function inTheWay(n) {
+  const other = saved('level')?.s.stage.n;
+  return other === n ? undefined : other;
+}
+
+function openLevel(n) {
+  stage = prepare(n);
+  relabel($('card-play'), 'Play');
+  cards.level(stage, { stars: starsOf(n), reels: !calm && !rolled.has(n) && !starsOf(n), other: inTheWay(n) });
+  rolled.add(n);
+  met(stage.perks.map((perk) => perk.split(':')[0]));
+  open('card');
+  play('card');
+}
+
+// ----------------------------------------------------------- playing a game
+
+const kind = () => (game.s.stage ? 'level' : 'endless');
+const save = () => saveGame(kind(), game.s);
+
+const playLevel = (level) => travel('board', () => begin(Game.create(lexicon, { seed: newSeed(), stage: level })));
+const playOn = (which) => travel('board', () => begin(saved(which) ?? Game.create(lexicon, { seed: newSeed() })));
+
+/** @param {Game} next a new game, or one that goes on */
+function begin(next) {
+  game = next;
+  mode = 'playing';
+  const { s, rules } = game;
+  const where = s.stage ? worldOf(s.stage.n) : (s.level - 1) % WORLDS.length;
+  setWorld(where);
+  renderer.reset();
+  renderer.setStage({ world: where, closed: rules.closed, rows: rules.rows, dry: s.goal?.type === 'wax' });
+  drag = new Drag(game);
+  look = pointer = last = hint = guide = lostFor = tally = null;
+  idle = restFor = 0;
+  wax = s.goal?.cells ?? [];
+  hud.begin(game);
+  $('alarm').classList.toggle('on', s.full);
+  if (s.time > 0.5) return;
+  if (!s.stage) renderer.announce('Endless', 'How long can you last?', { delay: 0.5 });
+  else renderer.announce(goalText(s.goal), `Level ${s.stage.n}`, { delay: 0.5, life: 2.4 });
+  if (rules.place === 'left' || rules.place === 'right') play('wind', 0.6);
+}
+
+function pause() {
+  if (mode !== 'playing') return;
+  mode = 'paused';
+  dropPath();
+  save();
+  relabel($('restart'), 'Start over');
+  cards.pause(game);
+  open('paused');
+  wake(); // one more frame, to blank the letters
+}
+
+function resume() {
+  if (mode !== 'paused') return;
+  mode = 'playing';
+  open(null);
+  paint();
 }
 
 /** Buttons that would throw away a game ask for a second tap. */
@@ -197,115 +374,133 @@ function relabel(button, text) {
 
 function isSure(button) {
   if (button.dataset.sure) return true;
-  button.textContent = 'Tap again to start over';
+  button.textContent = 'Tap again';
   button.dataset.sure = 'yes';
   openedAt = performance.now(); // a quick double tap does not count
   return false;
 }
 
-function showHelp(then) {
-  helpThen = then;
-  show('help');
-}
-
-function begin(state) {
-  game = (state && Game.restore(lexicon, state))
-    || Game.create(lexicon, { seed: crypto.getRandomValues(new Int32Array(1))[0] });
-  renderer.reset();
-  mode = 'playing';
-  drag = new Drag(game);
-  look = null;
-  pointer = null;
-  idle = 0;
-  hint = null;
-  guide = null;
-  overFor = null;
-  shown = game.s.score;
-  hideBubble();
-  $('score').textContent = number(shown);
-  setSky(game.s.level);
-  updateBar();
-  show(null);
-  layout();
-}
-
-function newGame() {
-  const left = game ? game.s : Game.restore(lexicon, loadGame())?.s;
-  if (left && !left.over && left.words) keepScore(left);
-  saveGame(null);
-  const go = () => begin(null);
-  if (record.seenHelp) go();
-  else {
-    showHelp(() => {
-      remember({ seenHelp: true });
-      go();
-    });
+function restart() {
+  const { s } = game;
+  if (s.stage) {
+    playLevel(prepare(s.stage.n));
+    return;
   }
-}
-
-function pause() {
-  if (mode !== 'playing') return;
-  mode = 'paused';
-  dropPath();
-  saveGame(game.s);
-  relabel($('restart'), 'Start over');
-  show('paused');
-  wake(); // one more frame, to blank the letters
-}
-
-function resume() {
-  if (mode !== 'paused') return;
-  mode = 'playing';
-  show(null);
-  paint();
+  if (s.words) keepScore(s);
+  saveGame('endless', null);
+  playOn('endless');
 }
 
 function keepScore({ score }) {
   remember({ best: Math.max(record.best, score), games: record.games + 1 });
 }
 
-function finish() {
-  mode = 'over';
-  overFor = 0;
+// ------------------------------------------------------------ how it ends
+
+function endGame() {
+  mode = 'ending';
   dropPath();
   hint = guide = null;
-  saveGame(null);
-  renderer.onOver();
-  play('over');
+  hud.unask();
+  $('goal').classList.remove('urgent');
+  $('alarm').classList.remove('on');
+  $('coach').hidden = true;
+}
 
+function win() {
+  endGame();
   const { s } = game;
-  const best = s.score > record.best;
-  const hiding = game.words({ min: 4, max: 9 })
+  const { n } = s.stage;
+  const news = { n, stars: Math.min(3, 1 + s.stars), first: n === nextLevel(), rank: rankFor(allStars()).name };
+  finished(n, news.stars);
+  saveGame('level', null);
+  renderer.onWon(game);
+  // Give the last word its moment, and a challenge done with it its bang.
+  const busy = renderer.busyFor + 0.55;
+  soon(busy, () => {
+    play('goalDone');
+    hud.addStar(middle($('goal')));
+    const { x, y } = middle($('goal'));
+    fx.burst(x, y, { count: 16 });
+    renderer.announce('Level done!', '', { size: 50, color: '#ffe169', life: 1.5 });
+  });
+  soon(busy + 1.1, () => {
+    const left = game.finale();
+    const seconds = renderer.onFinale(left);
+    left.slice(0, 40).forEach((_, i) => play('pop', i, (i * seconds) / left.length));
+    soon(seconds + 0.75, () => showWin(news));
+  });
+}
+
+function showWin({ n, stars, first, rank: before }) {
+  mode = 'done';
+  const { name } = rankFor(allStars());
+  const rank = name === before ? '' : name;
+  const world = first && n % PER_WORLD === 0 ? n / PER_WORLD : 0;
+  cards.won({
+    stars,
+    world,
+    rank,
+    note: world && n === LEVEL_COUNT ? `You beat all ${n} levels! The map goes on.`
+      : world ? `You made it through ${WORLDS[worldOf(n)].name}!`
+        : rank ? '' : stars === 3 ? 'All three stars!' : 'Each challenge gives a star.',
+  });
+  $('next').dataset.won = first ? n : '';
+  tally = 0;
+  open('won');
+  play('win');
+  soon(0.95, () => fx.confetti());
+  if (world) soon(2.1, () => fx.confetti({ power: 1.15 }));
+  for (let i = 0; i < stars; i++) soon(0.4 + i * 0.5, () => slam($('won-stars').children[i], () => play('star', i + 1)));
+  if (rank) soon(0.6 + stars * 0.5, () => slam($('won-rank'), () => play('rank')));
+}
+
+/** A star or a new rank lands on the card of a win. */
+function slam(el, sound) {
+  el.classList.add('on', 'slam');
+  soon(calm ? 0 : 0.26, () => {
+    sound();
+    const { x, y } = middle(el);
+    fx.rays(x, y, { color: '#ffb327', radius: 120, life: 1.1 });
+    fx.burst(x, y);
+    fx.ring(x, y);
+  });
+}
+
+function lose(why) {
+  endGame();
+  lostFor = 0;
+  renderer.onOver();
+  const { s } = game;
+  const hiding = game.words({ min: 4, max: 9, plain: true })
     .map(({ word }) => word)
     .filter((word) => lexicon.suggests(word))
     .sort((a, b) => b.length - a.length)[0];
-  $('over-title').textContent = best && record.games ? 'New best score!' : 'The hive is full!';
-  $('final').textContent = number(s.score);
-  $('final-note').textContent = best ? '' : `Best ${number(record.best)}`;
-  const facts = [
-    ['Level', s.level],
-    ['Words', s.words],
-    ['Best word', s.best ? `${s.best.word.toUpperCase()} +${number(s.best.points)}` : 'None yet'],
-    ['Longest word', s.longest ? s.longest.toUpperCase() : 'None yet'],
-  ];
-  $('stats').replaceChildren(...facts.map(([name, value]) => {
-    const box = document.createElement('div');
-    const term = document.createElement('dt');
-    const detail = document.createElement('dd');
-    term.textContent = name;
-    detail.textContent = value;
-    box.append(term, detail);
-    return box;
-  }));
-  $('missed').hidden = !hiding;
-  $('missed').innerHTML = hiding ? `Still hiding in the hive: <b>${hiding}</b>` : '';
-  $('share').hidden = !navigator.share;
-  keepScore(s);
-  setTimeout(() => {
-    if (mode !== 'over') return;
-    show('over');
-    if (best) play('best');
-  }, 1500);
+  saveGame(kind(), null);
+  if (!s.stage) {
+    play('over');
+    const { best, games } = record;
+    keepScore(s);
+    soon(1.5, () => {
+      mode = 'done';
+      const isBest = s.score > best && games > 0;
+      cards.over(game, { best: Math.max(best, s.score), isBest, hiding });
+      $('share').hidden = !navigator.share;
+      open('over');
+      if (isBest) play('best');
+    });
+    return;
+  }
+  play('lose');
+  failed(s.stage.n);
+  const tip = lossesOn(s.stage.n) > 1 ? 'Next time a Queen will come to help.'
+    : hiding ? `Still hiding in the hive: <b>${hiding}</b>` : '';
+  soon(1.6, () => {
+    mode = 'done';
+    cards.lost(game, why, tip);
+    open('lost');
+    play('card');
+  });
 }
 
 function share() {
@@ -318,66 +513,22 @@ function share() {
   }).catch(() => {}); // the player changed their mind
 }
 
-function setSky(level) {
-  const sky = SKIES[(level - 1) % SKIES.length];
-  const { style } = document.documentElement;
-  for (const key of ['sky1', 'sky2', 'far', 'near', 'sun', 'stars']) style.setProperty(`--${key}`, sky[key]);
-  style.setProperty('--sun-y', sky.y);
-  document.querySelector('meta[name=theme-color]').content = sky.sky1;
-}
-
-// ------------------------------------------------------------- word bubble
-
-function updateBar() {
-  $('level').textContent = game.s.level;
-  $('jar').style.transform = `scaleX(${Math.min(1, game.s.cleared / game.goal)})`;
-  $('best').textContent = record.best ? `Best ${number(Math.max(record.best, game.s.score))}` : 'Score';
-}
-
-const gains = new Map();
-function gainImage(power) {
-  if (!gains.has(power)) gains.set(power, new SpriteSheet(30, 3).tile('?', power, power).toDataURL());
-  return gains.get(power);
-}
-
-function showBubble() {
-  clearTimeout(bubbleTimer);
-  const bubble = $('bubble');
-  $('word').textContent = look.text;
-  $('points').textContent = look.ok ? `+${number(look.points * look.times)}` : '';
-  const power = look.ok ? look.power : null;
-  if (power) $('gain').src = gainImage(power);
-  else $('gain').removeAttribute('src');
-  bubble.className = look.ok ? 'show ok' : 'show';
-  bubble.classList.toggle('long', look.text.length > 7);
-  $('legend').classList.add('dim');
-}
-
-/** Fade the word away, after `wait` milliseconds. */
-function hideBubble(wait) {
-  clearTimeout(bubbleTimer);
-  const away = () => {
-    $('bubble').className = '';
-    $('legend').classList.remove('dim');
-  };
-  if (wait) bubbleTimer = setTimeout(away, wait);
-  else away();
-}
-
 // ------------------------------------------------------------------- touch
 
-function changed(kind) {
-  const was = look?.ok;
+function changed(how) {
+  const was = look;
   look = game.preview(drag.path);
-  if (look.ok && !was) play('valid');
-  play(kind, drag.path.length - 1);
+  if (look.met && !was?.met) play('challenge');
+  else if (look.ok && !was?.ok) play('valid');
+  play(how, drag.path.length - 1);
+  if (how === 'pick') renderer.onPick(drag.path.at(-1));
   hint = null;
-  showBubble();
+  hud.showWord(look);
 }
 
 function dropPath() {
   pointer = last = null;
-  if (drag.path.length) hideBubble();
+  if (drag.path.length) hud.hideWord();
   drag = new Drag(game);
   look = null;
 }
@@ -404,33 +555,55 @@ function moveTo(x, y) {
 
 function letGo() {
   const ids = drag.path;
-  const spelled = look;
   pointer = last = null;
   drag = new Drag(game);
   look = null;
   if (ids.length < 2) {
-    hideBubble();
+    hud.hideWord();
     return;
   }
   const result = game.submit(ids);
   if (!result.ok) {
-    play('bad');
+    play(result.strict ? 'strict' : 'bad');
     renderer.showWrong(ids);
-    $('points').textContent = spelled.length < MIN_WORD ? '3 letters or more' : 'Not in our list';
-    $('bubble').classList.add('no');
-    hideBubble(1000);
+    hud.refuseWord(result.strict ? `${result.why} +${game.rules.strict} letters` : result.why);
     return;
   }
   idle = 0;
   hint = guide = null;
-  $('bubble').className = 'show ok';
-  hideBubble(380);
+  hud.acceptWord();
   play('word', Math.min(9, result.length));
-  for (const { power, delay } of result.blasts) play(power, delay);
-  if (result.keeper) play('charge', 0.18 + result.gone.length * 0.02);
-  renderer.showWord(result, PRAISE[Math.min(7, result.length)]);
-  updateBar();
-  saveGame(game.s);
+  for (const { power, delay } of result.blasts.slice(0, 8)) play(power, delay);
+  if (result.keeper) play('charge', 0.18 + result.spots.length * 0.02);
+  if (result.thawed.length) play('thaw', 0.1);
+  const broken = result.gone.find(({ cause }) => cause === 'crack');
+  if (broken) play(broken.tile.what === 'goo' ? 'goo' : 'crack', 0.12);
+  if (result.boom) play('boom', result.boom.delay - 0.16); // it draws breath first
+
+  const praise = PRAISE[Math.min(7, result.length)] ?? (result.streak > 2 ? `${result.streak} in a row!` : '');
+  if (result.streak > 2) play('streak', Math.min(8, result.streak - 2));
+  renderer.showWord(result, praise);
+  const { goal } = game.s;
+  if (goal) {
+    helpers = goal.type === 'spell' ? result.filled.map(({ place: at, spot }) => ({ ...renderer.spot(spot), place: at }))
+      : [renderer.spot(result.keeper ?? result.spots.at(-1))];
+  }
+  const { power } = result.keeper ?? {};
+  if (power && !record.taught.includes(power)) {
+    remember({ taught: [...record.taught, power] });
+    if (!result.boom) renderer.announce(...FIRST[power], { size: 34, life: 2.6, delay: 0.5 });
+  }
+  if (result.boom) challengeDone(renderer.spot(result.boom), result.boom.delay);
+  save();
+}
+
+function challengeDone(from, delay) {
+  hud.unask();
+  $('coach').hidden = true;
+  if (!record.taught.includes('challenge')) remember({ taught: [...record.taught, 'challenge'] });
+  const mine = game;
+  // The star for finishing the level is on its way too, if this was the last word.
+  soon(delay + 0.35, () => mine === game && game.s.stage && hud.addStar(from));
 }
 
 function listen() {
@@ -463,7 +636,7 @@ function listen() {
     });
     // Safari took the touch away (a call, say). They did not choose to let go.
     surface.addEventListener('pointercancel', (event) => {
-      if (event.pointerId === pointer) dropPath();
+      if (event.pointerId === pointer && mode === 'playing') dropPath();
     });
     // Stop Safari treating a drag as a scroll, a zoom, a swipe back or, when a
     // finger rests, a reason to bring up its magnifier.
@@ -473,10 +646,10 @@ function listen() {
       }, { passive: false });
     }
   }
-  // Elsewhere, only a card too tall for the screen may scroll.
+  // Elsewhere, only the map and cards too tall for the screen may scroll.
   document.addEventListener('touchmove', (event) => {
-    const screen = event.target.closest?.('.screen');
-    if (event.cancelable && !(screen && screen.scrollHeight > screen.clientHeight)) event.preventDefault();
+    const area = event.target.closest?.('#map-land, #book-badges, .screen');
+    if (event.cancelable && !(area && area.scrollHeight > area.clientHeight)) event.preventDefault();
   }, { passive: false });
   // iPhones only show a button as pressed when something listens for touches.
   document.body.addEventListener('touchstart', () => {}, { passive: true });
@@ -484,8 +657,14 @@ function listen() {
     document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
   }
 
-  // The second half of a double tap must not press a button on the next screen.
-  const tooSoon = () => performance.now() - openedAt < 350;
+  // The letters of the title are there to be poked.
+  $('home').addEventListener('pointerdown', ({ target, clientX, clientY }) => {
+    if (target.closest('button')) return;
+    unlock();
+    const letter = renderer.poke(clientX, clientY);
+    if (letter >= 0) play('pop', letter * 3);
+  });
+
   const tap = (id, run) => $(id).addEventListener('click', () => {
     if (tooSoon()) return;
     unlock();
@@ -494,19 +673,38 @@ function listen() {
   });
   tap('play', () => {
     if (!lexicon) location.reload();
-    else if ($('continue').hidden || isSure($('play'))) newGame();
+    else if (saved('level')) playOn('level');
+    else goToMap({ onward: true });
   });
-  tap('continue', () => begin(loadGame()));
-  tap('menu-help', () => showHelp(showMenu));
-  tap('paused-help', () => showHelp(() => show('paused')));
-  tap('help-done', () => helpThen?.());
-  tap('pause', pause);
+  tap('endless', () => playOn('endless'));
+  tap('rank', showNextRank);
+  tap('home-map', () => lexicon && goToMap());
+  tap('home-book', () => lookUp('book'));
+  tap('home-help', () => lookUp('help'));
+  tap('map-home', goHome);
+  tap('map-book', () => lookUp('book'));
+  tap('map-find', () => map.goTo(nextLevel(), true));
+  tap('map-play', () => {
+    if (saved('level')) playOn('level');
+    else openLevel(nextLevel());
+  });
+  tap('card-close', () => open(null));
+  tap('card-play', () => (!inTheWay(stage.n) || isSure($('card-play'))) && playLevel(stage));
+  for (const id of ['pause', 'goal', 'ask']) tap(id, pause);
   tap('resume', resume);
-  tap('restart', () => isSure($('restart')) && newGame());
-  tap('quit', showMenu);
-  tap('again', newGame);
-  tap('over-menu', showMenu);
+  tap('restart', () => isSure($('restart')) && restart());
+  tap('quit', () => (game.s.stage ? goToMap() : goHome()));
+  tap('paused-help', () => lookUp('help'));
+  tap('next', () => goToMap({ won: Number($('next').dataset.won), onward: true }));
+  tap('won-map', () => goToMap({ won: Number($('next').dataset.won) }));
+  tap('won-again', () => playLevel(prepare(game.s.stage.n)));
+  tap('retry', () => playLevel(prepare(game.s.stage.n)));
+  tap('lost-map', () => goToMap());
+  tap('again', () => playOn('endless'));
+  tap('over-home', goHome);
   tap('share', share);
+  tap('help-done', back);
+  tap('book-close', back);
   for (const button of document.querySelectorAll('.sound')) {
     button.addEventListener('click', () => {
       if (tooSoon()) return;
@@ -517,6 +715,10 @@ function listen() {
       play('tap');
     });
   }
+  let looking = 0;
+  $('map-land').addEventListener('scroll', () => {
+    looking ||= requestAnimationFrame(() => { looking = 0; lookForLevel(); });
+  }, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -525,6 +727,8 @@ function listen() {
     } else {
       unlock();
       if (lexicon) paint();
+      fx.repaint();
+      map.repaint();
       settle();
       checkForNewVersion();
     }
@@ -538,31 +742,22 @@ function listen() {
 
 function showSound() {
   for (const button of document.querySelectorAll('.sound')) {
-    button.textContent = record.sound ? 'Sound on' : 'Sound off';
+    button.innerHTML = icon(record.sound ? 'sound' : 'mute');
     button.setAttribute('aria-pressed', String(record.sound));
   }
 }
 
 // --------------------------------------------------------------- the frame
 
-/** A short word for someone who is new or stuck. */
-function findHint() {
-  const words = game.words({ max: 4 }).filter(({ word, path: ids }) => lexicon.suggests(word)
-    && ids.every((id) => game.find(id).tile.power !== 'queen'));
-  const longer = words.filter(({ word }) => word.length === 4);
-  const pool = longer.length && Math.random() < 0.4 ? longer : words;
-  return pool.length ? pool[Math.floor(Math.random() * pool.length)].path : null;
-}
-
 function help(dt) {
   idle += dt; // also while a finger is down: trying wrong words is being stuck
   if (pointer !== null) return;
   const present = (ids) => ids.every((id) => game.find(id));
   // First ever word: a fingertip shows the move. After that, a nudge at most.
-  if (!record.games && !game.s.words) {
+  if (!record.games && !progress.stars.length && !game.s.words) {
     if (guide) guide.age += dt;
     if (idle > 1.8 && (!guide || !present(guide.ids))) {
-      const ids = findHint();
+      const ids = game.hint();
       guide = ids && { ids, age: 0 };
     }
     return;
@@ -570,27 +765,107 @@ function help(dt) {
   if (hint) {
     hint.age += dt;
     if (hint.age > 3.2 || !present(hint.ids)) hint = null;
-  } else if (idle > (game.s.full ? 5 : 14)) {
-    const ids = findHint();
+  } else if (idle > (game.s.full ? Math.min(5, game.rules.hintAfter) : game.rules.hintAfter)) {
+    const ids = game.hint();
     hint = ids && { ids, age: 0 };
+    if (!hint) idle = 0; // nothing to find: look again later, not every frame
   }
 }
 
-function react(event) {
-  if (event.type === 'drop') {
+/** A word of explanation, pointing at the challenge. */
+function coach(text) {
+  const el = $('coach');
+  el.textContent = text;
+  el.hidden = false;
+  const { x } = middle($('ask'));
+  const half = el.offsetWidth / 2;
+  const left = Math.min(Math.max(x, half + 8), $('app').clientWidth - half - 8);
+  el.style.left = `${left}px`;
+  el.style.setProperty('--tip', `${x - left}px`);
+  el.style.top = `${$('hud').getBoundingClientRect().bottom + 12}px`;
+  clearTimeout(coachTimer);
+  coachTimer = setTimeout(() => { el.hidden = true; }, 7000);
+}
+
+/** What each thing that happens in the game looks and sounds like. */
+const REACT = {
+  drop(event) {
     renderer.onDrop(event);
     if (event.power) play('charge');
-  } else if (event.type === 'land') {
+  },
+  land(event) {
     renderer.onLand(event);
     if (event.speed > 6) play('land');
-  } else if (event.type === 'level') {
-    setTimeout(() => play('level'), 380);
-    renderer.onLevel(event.level);
-    setSky(event.level);
-  } else if (event.type === 'full') {
+  },
+  level({ level }) {
+    play('level', 0.38);
+    renderer.onLevel(level);
+    const next = (level - 1) % WORLDS.length;
+    setWorld(next);
+    renderer.setStage({ ...renderer.stage, world: next });
+  },
+  full() {
     beat = 0;
-  } else if (event.type === 'over') finish();
-}
+    $('alarm').classList.add('on');
+    $('coach').hidden = true; // there is something more urgent to say
+  },
+  freed: () => $('alarm').classList.remove('on'),
+  over: ({ why }) => lose(why),
+  won: win,
+  goal({ gained }) {
+    const { type, cells } = game.s.goal;
+    if (type === 'score') return;
+    if (type === 'wax') {
+      helpers = wax.filter((cell) => !cells.includes(cell)).map((cell) => renderer.spot({ col: Number(cell[0]), row: Number(cell[1]) }));
+      wax = cells;
+    }
+    hud.collect(helpers.length ? helpers : [middle(canvas)], gained);
+    helpers = [];
+  },
+  ask({ ask }) {
+    hud.ask(ask);
+    play('challenge');
+    if (!record.taught.includes('challenge')) coach('Do this and the hive goes BOOM!');
+  },
+  expired() {
+    hud.unask();
+    play('expired');
+    $('coach').hidden = true;
+  },
+  blast(event) {
+    play(event.why === 'storm' ? 'thunder' : 'boom', event.why === 'storm' ? 0 : 0.24);
+    renderer.onBlast(event);
+  },
+  taken(event) {
+    renderer.onTaken(event);
+    play({ helper: 'carry', drip: 'drip', wasp: 'steal', home: 'home' }[event.by]);
+    if (event.by === 'home') helpers = [renderer.spot(event)];
+  },
+  moves(event) {
+    renderer.onMoves(event, game);
+    play(event.why === 'carousel' ? 'turn' : 'shuffle');
+  },
+  rise: () => play('rise'),
+  change({ id }) {
+    renderer.flip(id);
+    play('change');
+  },
+  stone(event) {
+    renderer.onStone(event);
+    play('stone');
+  },
+  spread(event) {
+    renderer.onSpread(event);
+    play('goo');
+  },
+  dark: () => play('dark'),
+  light: () => play('light'),
+  frozen() {
+    play('freeze', 0.15);
+    renderer.announce('Brain freeze!', '', { size: 32, color: '#dff6ff', life: 1.2, delay: 0.2 });
+  },
+  unfrozen: () => play('thaw'),
+};
 
 let frameId = 0;
 let before = 0;
@@ -603,7 +878,7 @@ let trial = 0; // seconds of drawing fewer pixels, to see if it helps
  * page to 30 frames a second.
  */
 function keepUp(gap) {
-  if (gap > 0.25 || trial > 4) return;
+  if (gap > 0.25 || trial > 4 || fx.wiping) return;
   lag += ((gap > 0.022 ? 1 : 0) - lag) * 0.02;
   if (trial) {
     trial += gap;
@@ -625,48 +900,72 @@ function wake() {
   }
 }
 
+function playFrame(dt) {
+  game.update(dt, { path: drag.path });
+  if (drag.path.some((id) => !game.find(id))) dropPath(); // blown up under the finger
+  const { events } = game;
+  game.events = [];
+  for (const event of events) REACT[event.type]?.(event);
+  if (mode !== 'playing') return;
+  help(dt);
+  if (game.s.full) {
+    const left = Math.max(0, game.s.grace / game.rules.grace);
+    beat -= dt;
+    if (beat <= 0) {
+      play('beat', left);
+      beat = 0.45 + 0.55 * left;
+    }
+  }
+  if (game.rules.sunset) {
+    const { daylight, stage: { sun } } = game.s;
+    document.documentElement.style.setProperty('--dusk', Math.round((1 - daylight / sun) * 100) / 100);
+    if (daylight < 10 && Math.ceil(daylight) < Math.ceil(daylight + dt)) {
+      play('beat', daylight / 10);
+      hud.hurry();
+    }
+  }
+}
+
+function showFrame(dt) {
+  if (place === 'home') renderer.drawTitle(logoSpace, dt);
+  if (game) {
+    if (mode === 'playing' || mode === 'ending') playFrame(dt);
+    if (mode !== 'paused') hud.tick(dt);
+    $('app').classList.toggle('dark', game.s.dark > 0);
+    if (lostFor !== null) lostFor += dt;
+    if (tally !== null && tally < game.s.score) {
+      tally = Math.min(game.s.score, tally + Math.max(1, game.s.score * dt * 0.75));
+      $('won-score').textContent = number(tally);
+    }
+    renderer.draw(game, {
+      path: drag.path,
+      ok: Boolean(look?.ok),
+      met: Boolean(look?.met),
+      hint,
+      guide: pointer === null ? guide : null,
+      over: lostFor,
+      blank: mode === 'paused',
+      finger: last,
+    }, dt);
+  }
+}
+
 function frame(now) {
   frameId = 0;
   const gap = (now - before) / 1000;
   const dt = Math.min(0.05, Math.max(0, gap));
   before = now;
-  keepUp(gap);
-
-  if (mode === 'playing') {
-    game.update(dt, { busy: drag.path.length > 1 });
-    const { events } = game;
-    game.events = [];
-    for (const event of events) react(event);
+  try {
+    keepUp(gap);
+    showFrame(dt);
+  } finally { // a mistake in one frame must not stop the ones after it
+    // Nothing moves on the map's own canvas, or on a paused or finished board,
+    // so let the phone rest.
+    restFor = mode === 'done' ? restFor + dt : 0;
+    const still = place === 'map' || mode === 'paused' || restFor > 3 || document.hidden;
+    $('app').classList.toggle('still', still && place === 'board');
+    if (!still && !frameId) frameId = requestAnimationFrame(frame);
   }
-  if (mode === 'playing') {
-    help(dt);
-    if (game.s.full) {
-      const left = Math.max(0, game.s.grace / TUNING.grace);
-      beat -= dt;
-      if (beat <= 0) {
-        play('beat', left);
-        beat = 0.45 + 0.55 * left;
-      }
-    }
-    if (shown !== game.s.score) {
-      shown = Math.min(game.s.score, shown + Math.max(1, (game.s.score - shown) * Math.min(1, dt * 9)));
-      $('score').textContent = number(Math.round(shown));
-    }
-  }
-  if (mode === 'over') {
-    overFor += dt;
-    $('score').textContent = number(game.s.score);
-  }
-
-  if (mode === 'menu') renderer.drawTitle(logoSpace, dt);
-  else {
-    const dragging = pointer !== null;
-    renderer.draw(game, { path: drag.path, ok: Boolean(look?.ok), hint, guide: dragging ? null : guide, over: overFor, blank: mode === 'paused' }, dt);
-  }
-
-  // Nothing moves on a paused or finished board, so let the phone rest.
-  const still = mode === 'paused' || (mode === 'over' && overFor > 2.5) || document.hidden;
-  if (!still && !frameId) frameId = requestAnimationFrame(frame);
 }
 
 // ------------------------------------------------------------ new versions
@@ -679,7 +978,7 @@ let checked = Date.now();
 let worker = null; // its registration
 
 function useNewVersion() {
-  if (!newer || $('menu').hidden) return;
+  if (!newer || place !== 'home' || card || fx.wiping) return;
   try {
     // A note to self, so that no mistake here can ever reload in a loop.
     if (Date.now() - Number(sessionStorage.getItem('buzzfall.reloaded')) < OFTEN) return;
@@ -712,18 +1011,31 @@ function goOffline() {
 
 // ------------------------------------------------------------------- begin
 
+for (const [id, name] of Object.entries({
+  'home-map': 'map', 'home-book': 'book', 'home-help': 'help', 'map-home': 'home', 'map-book': 'book', 'map-find': 'back', 'card-close': 'close', 'book-close': 'close',
+})) $(id).innerHTML = icon(name);
+hud.setUp(fx);
 setSound(record.sound);
 showSound();
 listen();
 goOffline();
+// Ask Safari to keep the stars when the phone runs short of room. Elsewhere
+// this could put a question on the screen.
+if ('standalone' in navigator) navigator.storage?.persist?.().catch(() => {});
 start();
 
 // For the automated browser checks, and for poking around: add ?debug.
 if (new URLSearchParams(location.search).has('debug')) {
   window.buzzfall = {
-    renderer, record, begin, pause, resume, layout,
+    renderer, record, progress, map, fx, pause, resume, layout, openLevel, goToMap, goHome,
+    levelAt, parseLevel,
+    /** Go straight to a board: a saved state, or a new game of a level (see levels.js) or without end. */
+    begin: (state, level = null) => arrive('board', () => begin((state && Game.restore(lexicon, state))
+      || Game.create(lexicon, { seed: newSeed(), stage: level }))),
     get game() { return game; },
+    get place() { return place; },
     get mode() { return mode; },
+    get card() { return card; },
     get path() { return drag?.path ?? []; },
     get lexicon() { return lexicon; },
   };

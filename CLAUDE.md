@@ -11,24 +11,38 @@ so a push to `main` is a release.
 - iPhone first. Check changes at phone size, with touch.
 - Letters fall, you drag and let go to spell, and a full hive ends the game.
   Longer words earn powers.
+- A map of levels like Candy Crush. Each level has a goal and a random mixture of
+  perks, good and bad. Doing a challenge blows up most of the hive.
+- Lively menus: things should bounce, pop and shine.
 - Keep help text to a sentence or two.
 
 ## Checking a change
 
-- `node --test` covers the rules, the word list and the list of files in `sw.js`.
-- `python -m http.server`, then add `?debug` to the address for `window.buzzfall`
-  (the live game, `begin(state)` to set up a board).
+- `node --test` covers the rules, every perk and level, the word list and the list
+  of files in `sw.js`.
+- `python -m http.server`, then add `?debug` to the address for `window.buzzfall`:
+  `game` is the live one, `openLevel(n)` shows a level, and
+  `begin(null, parseLevel('words 9 | ice slow | 1.8', 20))` starts any mixture.
 - Safari is the target. Nothing may rely on hover, a keyboard or emoji on the
   canvas (Safari misplaces them).
 
 ## Good to know
 
+- There are two kinds of game with one engine: Endless, and levels of the map.
+  `game.rules` is what the perks of the level make of the rules in `js/perks.js`.
 - `game.s` is the whole game as plain JSON and is saved as it is. Give a new
-  field a value for older saves in `Game.restore`, as `gifts` has. Raise `v`
-  only when old games cannot be carried over: that throws them away.
-- The engine never touches the page, and the renderer never changes the game.
+  field a value for older saves in `newer()` in `js/engine.js`. Raise `v` only
+  when old games cannot be carried over: that throws them away.
+- `buzzfall.map` in the phone's storage holds the stars. Never lose those.
+- The engine never touches the page, and the renderer never changes the game. The
+  engine tells the page what happened through `game.events`, which `REACT` in
+  `js/main.js` turns into pictures and sound.
+- A new perk needs an entry in `js/perks.js`, an icon in `js/icons.js` and, if it
+  acts by itself, one in `js/happenings.js`.
+- After a change to the rules, run `node tools/levels.mjs`. It has simulated people
+  play every level to set how much is asked and how fast the bees are.
 - New files that the game loads must be added to `FILES` in `sw.js`.
 - The offline copy updates in the background, so an installed game can show the
   old version the first time it is opened after a push.
-- `TUNING` in `js/engine.js` sets the difficulty. Speed is tuned for games of
+- `TUNING` in `js/engine.js` sets the difficulty. Endless is tuned for games of
   about 5 to 10 minutes.

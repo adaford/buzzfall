@@ -1,9 +1,10 @@
 // Draws the board, the bees and everything that flies, pops or flashes.
 // It only ever reads the game; nothing here changes the rules or the score.
 
-import { COLS, ROWS, CELLS, TUNING, dropHeight, lines } from './engine.js';
+import { COLS, ROWS, dropHeight, lines } from './hex.js';
 import { joins } from './drag.js';
 import { SpriteSheet, STYLES, GLOW, FONT, hexPath, paintComb, paintWings } from './sprites.js';
+import { WORLDS } from './worlds.js';
 
 const SQRT3 = Math.sqrt(3);
 export const LANE = 1.4; // room above the board for the bees, in cells
@@ -13,7 +14,19 @@ const TAU = Math.PI * 2;
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const outBack = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
+const outCubic = (t) => 1 - (1 - t) ** 3;
 const spread = (n) => (Math.random() - 0.5) * 2 * n;
+
+/** How a tile looks when nobody is touching it: a key of STYLES. */
+function styleOf(tile) {
+  if (tile.what) return tile.what;
+  if (tile.hidden) return 'hidden';
+  if (tile.power) return tile.power;
+  if (tile.gold) return 'gold';
+  if (tile.ch === '*') return 'joker';
+  if (tile.tick !== undefined) return 'ticking';
+  return tile.fickle !== undefined ? 'fickle' : 'plain';
+}
 
 export class Renderer {
   constructor(canvas, { calm = false } = {}) {
@@ -21,6 +34,7 @@ export class Renderer {
     this.ctx = canvas.getContext('2d');
     this.calm = calm; // the player has asked for reduced motion
     this.sharpest = 3; // most canvas pixels to draw per CSS pixel
+    this.stage = { world: 0, closed: 0, rows: ROWS, dry: false };
     this.reset();
   }
 
@@ -29,6 +43,7 @@ export class Renderer {
     this.time = 0;
     this.bees = new Map(); // bee id -> { x, y }
     this.leaving = [];
+    this.carriers = []; // bees and others making off with a letter
     this.ghosts = [];
     this.bits = [];
     this.rings = [];
@@ -37,13 +52,30 @@ export class Renderer {
     this.queue = [];
     this.squash = new Map(); // tile id -> age
     this.bounce = new Map(); // tile id -> age, for newly charged tiles
+    this.flips = new Map(); // tile id -> age, for letters that change or show themselves
+    this.picks = new Map(); // tile id -> age, for letters just added to the word
+    this.slides = new Map(); // tile id -> { dx, dy, age, life }, for letters on the move
     this.shake = 0;
     this.flash = 0;
     this.flashColor = '#fff';
     this.wrong = null; // { ids, age }
+    this.done = false; // the level is won, so the bees have gone
+    this.dim = 0; // how dark it is, 0 to 1
+    this.chill = 0; // how frozen
+    this.poked = null; // the letter of the title that was touched last, and when
   }
 
   // --------------------------------------------------------------- layout
+
+  /**
+   * The hive to draw: its world, the columns closed on each side and its height.
+   * In a `dry` one no honey is painted in the empty cells, as it is the goal.
+   */
+  setStage(stage) {
+    if (['world', 'closed', 'rows', 'dry'].every((key) => this.stage[key] === stage[key])) return;
+    this.stage = stage;
+    if (this.sprites) this.#paintComb();
+  }
 
   /**
    * Fit the board into the space between `top` and `bottom` (CSS pixels).
@@ -76,21 +108,32 @@ export class Renderer {
     this.floor = bottom - clamp(spare * 0.22, 0, 40);
     this.top = this.floor - boardHeight;
     this.lane = this.floor - this.cell * (dropHeight(0) + 1);
+    this.boardWidth = boardWidth;
+    this.boardHeight = boardHeight;
 
     this.bees.clear();
     if (this.sprites && this.sprites.r === this.r && this.sprites.scale === scale) return;
     this.sprites = new SpriteSheet(this.r, scale);
+    this.#paintComb();
+  }
+
+  #paintComb() {
+    const { world, closed, rows, dry } = this.stage;
     this.combMargin = this.r * 0.5;
     const centres = [];
+    const isClosed = [];
     for (let col = 0; col < COLS; col++) {
-      for (let row = 0; row < ROWS; row++) {
+      for (let row = 0; row < rows; row++) {
         centres.push([
           this.cellX(col) - this.left + this.combMargin,
           this.cellY(col, row) - this.top + this.combMargin,
         ]);
+        isClosed.push(col < closed || col >= COLS - closed);
       }
     }
-    this.comb = paintComb(centres, this.r, boardWidth + this.combMargin * 2, boardHeight + this.combMargin * 2, scale);
+    this.comb = paintComb(centres, this.r, this.boardWidth + this.combMargin * 2, this.boardHeight + this.combMargin * 2, this.scale, {
+      colors: WORLDS[world % WORLDS.length].comb, closed: isClosed, dry,
+    });
   }
 
   /** Throw away the painted artwork, once the real font has arrived. */
@@ -108,6 +151,10 @@ export class Renderer {
     return this.floor - (y + 0.5 + (col % 2 === 0 ? 0.5 : 0)) * this.cell;
   }
 
+  spot({ col, row }) {
+    return { x: this.cellX(col), y: this.cellY(col, row) };
+  }
+
   /**
    * The settled tile nearest a point, if within `reach` cells of its middle.
    * Goes by where tiles are drawn, so you always get the one you touched.
@@ -119,7 +166,7 @@ export class Renderer {
       const dx = this.cellX(col) - x;
       if (Math.abs(dx) > nearest) return;
       column.forEach((tile, row) => {
-        if (!game.isSettled(tile, row)) return;
+        if (!game.isSettled(tile, row) || this.slides.has(tile.id)) return;
         const distance = Math.hypot(dx, this.cellY(col, tile.y) - y);
         if (distance < nearest) {
           nearest = distance;
@@ -138,7 +185,7 @@ export class Renderer {
   }
 
   shard(x, y, color, { speed = 190, size = 0.16, life = 0.55, up = 90, round = false } = {}) {
-    if (this.bits.length > 260) return;
+    if (this.bits.length > 280) return;
     const angle = Math.random() * TAU;
     const v = speed * (0.35 + Math.random() * 0.65);
     this.bits.push({
@@ -157,48 +204,88 @@ export class Renderer {
     this.rings.push({ x, y, color, from: from * this.cell, to: to * this.cell, life, width: width * this.cell, age: 0 });
   }
 
-  float(text, x, y, { size = 26, color = '#fff', life = 1.05, rise = 46, delay = 0 } = {}) {
-    this.floats.push({ text, x, y, size, color, life, rise, age: -delay });
+  /** Words that rise and fade. They shrink if the screen is too narrow for them. */
+  float(text, x, y, { size = 26, color = '#fff', life = 1.05, rise = 46, delay = 0, edge = '#4a2505', big = false } = {}) {
+    this.ctx.font = `700 ${size}px ${FONT}`;
+    size *= Math.min(1, (this.width - 30) / this.ctx.measureText(text).width);
+    this.floats.push({ text, x, y, size, color, edge, life, rise, age: -delay, big });
+  }
+
+  /** A big line in the middle, with a smaller one under it. It replaces the last one. */
+  announce(title, more = '', { color = '#fff', life = 1.7, delay = 0, size = 40 } = {}) {
+    const x = this.width / 2;
+    const y = this.top + this.cell * 2.4;
+    this.floats = this.floats.filter(({ big }) => !big);
+    this.float(title, x, y, { size, color, life, rise: 24, delay, big: true });
+    if (more) this.float(more, x, y + size * 0.86, { size: size * 0.55, color: '#ffe169', life, rise: 24, delay: delay + 0.1, big: true });
+  }
+
+  /** Everything that goes at once: each tile pops, or is flung away from `from`. */
+  #goAway(gone, from) {
+    for (const { tile, col, delay, cause } of gone) {
+      const x = this.cellX(col);
+      const y = this.cellY(col, tile.y);
+      const ghost = {
+        tile: { ...tile },
+        style: cause === 'word' && !tile.power ? 'valid' : styleOf(tile),
+        x, y, wait: delay, age: 0, cause, fling: null,
+      };
+      if (from && cause === 'boom' && !this.calm) {
+        const dx = x - from.x;
+        const dy = y - from.y;
+        const far = Math.hypot(dx, dy) || 1;
+        const speed = 330 + Math.random() * 380;
+        ghost.fling = { vx: (dx / far) * speed + spread(80), vy: (dy / far) * speed - 260 - Math.random() * 160, spin: spread(11) };
+      }
+      this.ghosts.push(ghost);
+    }
   }
 
   /** Everything you see when a word is played. `play` comes from submit(). */
   showWord(play, praise) {
-    const spots = play.spots.map((spot) => ({ x: this.cellX(spot.col), y: this.cellY(spot.col, spot.row) }));
-    for (const entry of play.gone) {
-      this.ghosts.push({
-        ch: entry.tile.ch,
-        power: entry.tile.power,
-        style: entry.cause === 'word' && !entry.tile.power ? 'valid' : (entry.tile.power ?? 'plain'),
-        x: this.cellX(entry.col),
-        y: this.cellY(entry.col, entry.tile.y),
-        wait: entry.delay,
-        age: 0,
-        cause: entry.cause,
-      });
-    }
+    const spots = play.spots.map((spot) => this.spot(spot));
+    const end = spots.at(-1);
+    this.#goAway(play.gone, end);
     for (const blast of play.blasts) {
-      const x = this.cellX(blast.col);
-      const y = this.cellY(blast.col, blast.row);
+      const { x, y } = this.spot(blast);
       this.later(blast.delay, () => this.#blast(blast, x, y));
     }
     if (play.keeper) {
       const { id, col, row, power } = play.keeper;
-      this.bounce.set(id, -play.gone.length * 0.02 - 0.05);
-      this.later(play.gone.length * 0.02 + 0.05, () => {
-        const x = this.cellX(col);
-        const y = this.cellY(col, row);
+      const wait = play.spots.length * 0.035 + 0.05;
+      this.bounce.set(id, -wait);
+      this.later(wait, () => {
+        const { x, y } = this.spot({ col, row });
         this.ring(x, y, GLOW[power], 1.25, { life: 0.5, width: 0.12 });
         this.burst(x, y, [GLOW[power], '#fff'], 12, { speed: 150, size: 0.11 });
       });
     }
+    for (const spot of play.thawed) {
+      const { x, y } = this.spot(spot);
+      this.later(0.1, () => this.burst(x, y, ['#e8fbff', '#a9e3fb', '#fff'], 10, { speed: 170, size: 0.14 }));
+    }
+    if (play.boom) this.later(play.boom.delay, () => this.#boom(end.x, end.y));
 
     const mid = spots.reduce((sum, p) => ({ x: sum.x + p.x / spots.length, y: sum.y + p.y / spots.length }), { x: 0, y: 0 });
     const x = clamp(mid.x, 76, this.width - 76);
     const y = Math.max(mid.y - this.cell * 0.5, this.top + 30);
     const size = clamp(24 + play.length * 2.4 + (play.times > 1 ? 6 : 0), 26, 46);
-    this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 });
-    if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 });
-    if (praise) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
+    const late = play.boom ? 0.75 : 0; // the bang comes first
+    this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 + late });
+    if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 + late });
+    if (praise && !play.boom) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
+  }
+
+  /** The reward for a challenge. */
+  #boom(x, y) {
+    for (const [color, to, life, width] of [['#fff', 5, 0.5, 0.9], ['#ffd34d', 8, 0.75, 0.7], ['#ff7a3c', 7, 0.9, 0.5], ['#c86bf5', 10, 1, 0.3]]) {
+      this.ring(x, y, color, to, { life, width });
+    }
+    this.flash = 0.75;
+    this.flashColor = '#fff3c0';
+    this.shake = 20;
+    this.burst(x, y, ['#ffd34d', '#ff7a3c', '#fff', '#c86bf5'], 60, { speed: 620, size: 0.2, life: 1, up: 160 });
+    this.float('BOOM!', this.width / 2, this.top + this.cell * 3.4, { size: 78, color: '#ffe169', edge: '#7a1f9c', life: 1.25, rise: 20 });
   }
 
   #blast({ power, col, row }, x, y) {
@@ -234,10 +321,77 @@ export class Renderer {
       ends.set(key, cell); // lines() runs nearest first, so the last one wins
     }
     for (const end of ends.values()) {
-      const tx = this.cellX(end.col);
-      const ty = this.cellY(end.col, end.row);
-      this.bolts.push({ x, y, tx: tx + (tx - x) * 0.04, ty: ty + (ty - y) * 0.04, age: 0, life: 0.38, seed: Math.random() * 99 });
+      const to = this.spot(end);
+      this.#bolt(x, y, to.x + (to.x - x) * 0.04, to.y + (to.y - y) * 0.04);
     }
+  }
+
+  #bolt(x, y, tx, ty, life = 0.38) {
+    this.bolts.push({ x, y, tx, ty, age: 0, life, seed: Math.random() * 99 });
+  }
+
+  /** A blast that no word asked for: a thunderstorm, or a second chance. */
+  onBlast({ why, gone, blasts, points }) {
+    const [first] = blasts.length ? blasts : gone;
+    const { x, y } = first ? this.spot(first) : { x: this.width / 2, y: this.top };
+    if (why === 'storm') this.#bolt(x + spread(40), -20, x, y, 0.5);
+    this.#goAway(gone, { x, y });
+    for (const blast of blasts) this.later(blast.delay, () => this.#blast(blast, this.cellX(blast.col), this.cellY(blast.col, blast.row)));
+    if (why === 'second') {
+      this.later(0.4, () => this.#boom(x, y));
+      this.announce('Second chance!', '', { delay: 0.5 });
+    } else this.float(`+${points}`, clamp(x, 60, this.width - 60), y - this.cell, { size: 26, delay: 0.2 });
+  }
+
+  /** A letter is carried off, drips away, or a baby bee goes home. */
+  onTaken({ by, tile, col, row }) {
+    const { x, y } = this.spot({ col, row: Math.max(0, tile.y) });
+    if (by === 'drip') {
+      this.ghosts.push({ tile, style: styleOf(tile), x, y, wait: 0, age: 0, cause: 'drip', fling: null });
+      this.burst(x, y + this.cell * 0.5, ['#ffb327', '#ff9d0a'], 6, { round: true, speed: 60, up: 0, size: 0.12 });
+      return;
+    }
+    const side = by === 'home' ? (x < this.width / 2 ? 1 : -1) : x < this.width / 2 ? -1 : 1;
+    this.carriers.push({ by, tile, x, y, side, age: 0, phase: tile.id });
+    this.ring(x, y, by === 'wasp' ? '#ff6a4d' : '#fff', 0.9, { life: 0.3, width: 0.1 });
+    if (by === 'home') this.burst(x, y, ['#ff9ec4', '#fff', '#ffd34d'], 18, { speed: 200, size: 0.13, round: true });
+  }
+
+  /** Letters changed places: slide each from where it was. */
+  onMoves({ why, moves }, game) {
+    for (const { id, col, y } of moves) {
+      const now = game.find(id);
+      if (!now) continue;
+      let dx = this.cellX(col) - this.cellX(now.col);
+      const dy = this.cellY(col, y) - this.cellY(now.col, now.tile.y);
+      // The column that comes round to the front slides in from the side.
+      if (why === 'carousel' && Math.abs(dx) > this.r * 3) dx = -Math.sign(dx) * this.r * 1.5;
+      this.slides.set(id, { dx, dy, age: this.calm ? 9 : 0, life: why === 'carousel' ? 0.5 : 0.55 + Math.random() * 0.2 });
+    }
+    if (why === 'stuck') this.announce('Shake it up!', '', { size: 34 });
+  }
+
+  onSpread({ col, row, from }) {
+    const { x, y } = this.spot({ col, row });
+    const start = this.spot(from);
+    this.ring(x, y, '#7ed321', 1, { life: 0.4 });
+    for (let i = 1; i <= 8; i++) this.shard(lerp(start.x, x, i / 8), lerp(start.y, y, i / 8), '#8fdc3c', { speed: 70, up: 20, round: true, size: 0.15 });
+  }
+
+  onStone({ col, row }) {
+    const { x, y } = this.spot({ col, row });
+    this.ring(x, y, '#c9bfb2', 1, { life: 0.4 });
+    this.burst(x, y, ['#8d857c', '#c9bfb2'], 12, { speed: 130, size: 0.13 });
+  }
+
+  /** The letter turns over like a card. */
+  flip(id) {
+    this.flips.set(id, 0);
+  }
+
+  /** The finger has added this letter to the word. */
+  onPick(id) {
+    this.picks.set(id, 0);
   }
 
   showWrong(ids) {
@@ -262,15 +416,34 @@ export class Renderer {
   }
 
   onLevel(level) {
-    const x = this.width / 2;
-    const y = this.top + this.cell * 2.5;
-    // Up while the bee with the gift flies in, and gone soon after it lands.
-    this.float(`Level ${level}`, x, y, { size: 46, life: 2, rise: 30, delay: 0.35 });
-    this.float('The bees bring a gift!', x, y + 38, { size: 22, color: '#ffe169', life: 2, rise: 30, delay: 0.45 });
+    this.announce(`Level ${level}`, 'The bees bring a gift!', { size: 46, life: 2, delay: 0.35 });
     const colors = ['#ffd34d', '#ff9d0a', '#fff', '#8be2ff', '#79cc36'];
     for (let i = 0; i < 5; i++) {
       this.later(i * 0.09, () => this.burst(this.width * (0.15 + i * 0.175), this.top + this.cell * 1.2, colors, 10, { speed: 220, life: 0.9, up: 160 }));
     }
+  }
+
+  /** Seconds until everything that is about to blow up has done so. */
+  get busyFor() {
+    return Math.max(0, ...this.queue.map(({ at }) => at - this.time), ...this.ghosts.map(({ wait }) => wait));
+  }
+
+  /** The level is won, and the bees give up. */
+  onWon(game) {
+    for (const { id, col } of game.s.bees) this.onDrop({ bee: id, col });
+    this.done = true;
+  }
+
+  /** After a win, what is left bursts one by one. Returns how long that takes. */
+  onFinale(left) {
+    const each = Math.min(0.07, 1.5 / Math.max(1, left.length));
+    left.forEach(({ tile, col, row, points }, i) => {
+      const { x, y } = this.spot({ col, row });
+      const wait = i * each;
+      this.ghosts.push({ tile, style: tile.power || tile.what ? styleOf(tile) : 'gold', x, y, wait, age: 0, cause: 'finale', fling: null });
+      if (tile.power || i % 4 === 0) this.later(wait, () => this.float(`+${points}`, x, y, { size: 20, color: '#ffe169', life: 0.7, rise: 34 }));
+    });
+    return left.length * each;
   }
 
   /** Letters turn grey from the bottom up when the hive is lost. */
@@ -283,9 +456,10 @@ export class Renderer {
   /**
    * @param {import('./engine.js').Game} game
    * @param {object} ui what the player is doing:
-   *   path (tile ids), ok (the path is a word), hint ({ ids, age } or null),
-   *   guide ({ ids, age } or null), over (seconds since the end, or null),
-   *   blank (hide the letters, so pausing is no help)
+   *   path (tile ids), ok (the path is a word), met (it does the challenge),
+   *   hint ({ ids, age } or null), guide ({ ids, age } or null),
+   *   over (seconds since it was lost, or null), blank (hide the letters, so
+   *   pausing is no help), finger ({ x, y } or null)
    * @param {number} dt seconds since the last frame
    */
   draw(game, ui, dt) {
@@ -302,16 +476,17 @@ export class Renderer {
 
     ctx.drawImage(this.comb, this.left - this.combMargin, this.top - this.combMargin,
       this.comb.width / this.scale, this.comb.height / this.scale);
-    if (game) {
-      this.#danger(game);
-      this.#tiles(game, ui, dt);
-    }
+    this.#danger(game);
+    this.#tiles(game, ui, dt);
+    this.#weather(game, dt);
     this.#ghosts(dt);
     this.#rings(dt);
     this.#lightning(dt);
-    if (game) this.#bees(game, dt, ui.over !== null);
+    this.#bees(game, dt, ui.over !== null);
+    this.#carriers(dt);
     this.#bits(dt);
-    if (game && ui.guide) this.#guide(game, ui.guide);
+    this.#darkness(game, ui.finger, dt);
+    if (ui.guide) this.#guide(game, ui.guide);
     this.#floats(dt);
 
     if (this.flash > 0) {
@@ -340,15 +515,21 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
+  /** A tile in a style, with its letter turned if that is how this level has them. */
+  #sprite(tile, style, power = tile.power) {
+    const turn = { upside: 2, tumbled: 1 + (tile.id % 3) }[this.look] ?? 0;
+    return this.sprites.tile(tile.ch, style, power, turn);
+  }
+
   /** Red light on the last empty cells as the hive fills up. */
   #danger(game) {
-    const level = clamp((game.count / CELLS - 0.72) / 0.2);
+    const level = clamp((game.count / game.cells - 0.72) / 0.2);
     if (!level) return;
     const { ctx } = this;
     ctx.globalAlpha = level * (0.4 + 0.2 * Math.sin(this.time * 6));
     ctx.fillStyle = '#ff2d1a';
-    for (let col = 0; col < COLS; col++) {
-      for (let row = game.s.columns[col].length; row < ROWS; row++) {
+    for (const col of game.open) {
+      for (let row = game.s.columns[col].length; row < game.rules.rows; row++) {
         hexPath(ctx, this.cellX(col), this.cellY(col, row), this.r * 0.93);
         ctx.fill();
       }
@@ -358,12 +539,14 @@ export class Renderer {
 
   #tiles(game, ui, dt) {
     const { ctx } = this;
-    for (const ages of [this.squash, this.bounce]) {
+    this.look = game.rules.look;
+    for (const ages of [this.squash, this.bounce, this.flips, this.picks]) {
       for (const [id, age] of ages) {
         if (age + dt > 0.5) ages.delete(id);
         else ages.set(id, age + dt);
       }
     }
+    for (const [id, slide] of this.slides) if ((slide.age += dt) >= slide.life) this.slides.delete(id);
     if (this.wrong && (this.wrong.age += dt) > 0.4) this.wrong = null;
 
     const picked = new Map(ui.path.map((id, i) => [id, i]));
@@ -376,19 +559,25 @@ export class Renderer {
         else this.#tile(tile, x, y, col, row, ui);
       });
     });
+    const { goal } = game.s;
+    if (goal?.type === 'wax') {
+      const pulse = 1 + 0.02 * Math.sin(this.time * 3);
+      for (const cell of goal.cells) this.#stamp(this.sprites.wax(), this.cellX(Number(cell[0])), this.cellY(Number(cell[0]), Number(cell[1])), pulse);
+    }
     if (!raised.length) return;
 
-    const color = ui.ok ? '#f3ffdf' : '#fff6da';
+    const color = ui.met ? '#f4e2ff' : ui.ok ? '#f3ffdf' : '#fff6da';
     for (const { tile, x, y } of raised) {
-      const style = tile.power ?? (ui.ok ? 'valid' : 'picked');
-      if (tile.power) this.#stamp(this.sprites.glow(GLOW[tile.power]), x, y, 1.12, 1.12, 0.85);
-      this.#stamp(this.sprites.tile(tile.ch, style, tile.power), x, y, 1.07);
-      if (tile.power) this.#stamp(this.sprites.ring(ui.ok ? '#8fe04a' : '#ffffff'), x, y, 1.07);
+      const special = tile.power ?? (tile.gold ? 'gold' : null);
+      const size = 1.07 + 0.17 * (1 - clamp((this.picks.get(tile.id) ?? 1) / 0.16));
+      if (tile.power || ui.met) this.#stamp(this.sprites.glow(ui.met ? '#d78bff' : GLOW[tile.power]), x, y, 1.12, 1.12, 0.85);
+      this.#stamp(this.#sprite(tile, special ?? (ui.ok ? 'valid' : 'picked')), x, y, size);
+      if (special) this.#stamp(this.sprites.ring(ui.ok ? '#8fe04a' : '#ffffff'), x, y, size);
     }
     // Short links between letters show the path without covering them.
     const links = joins(game, ui.path);
     ctx.lineCap = 'round';
-    for (const [width, stroke] of [[0.2, ui.ok ? '#3a861a' : '#b86200'], [0.12, color]]) {
+    for (const [width, stroke] of [[0.2, ui.met ? '#6326b8' : ui.ok ? '#3a861a' : '#b86200'], [0.12, color]]) {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = this.cell * width;
       ctx.beginPath();
@@ -409,6 +598,13 @@ export class Renderer {
     const above = tile.y - (dropHeight(col) - 0.8);
     if (above > 0) sx = sy = lerp(1, CARRY, clamp(above / 0.8));
 
+    const slide = this.slides.get(tile.id);
+    if (slide) {
+      const left = 1 - outBack(slide.age / slide.life);
+      x += slide.dx * left;
+      y += slide.dy * left;
+      sx = sy = 1 - 0.12 * Math.sin((slide.age / slide.life) * Math.PI);
+    }
     const landed = this.squash.get(tile.id);
     if (landed !== undefined && landed < 0.2) {
       const give = Math.sin((landed / 0.2) * Math.PI) * 0.12;
@@ -418,6 +614,8 @@ export class Renderer {
     }
     const charged = this.bounce.get(tile.id);
     if (charged !== undefined) sx = sy = charged < 0 ? 1 : lerp(1.5, 1, outBack(clamp(charged / 0.4)));
+    const flipped = this.flips.get(tile.id);
+    if (flipped !== undefined && flipped < 0.26) sx *= Math.abs(Math.cos((flipped / 0.26) * Math.PI / 2 + Math.PI / 2)) * 0.95 + 0.05;
 
     let turn = 0;
     if (this.wrong?.ids.has(tile.id) && !this.calm) x += Math.sin(this.wrong.age * 48) * 5 * (1 - this.wrong.age / 0.4);
@@ -431,42 +629,90 @@ export class Renderer {
         turn = Math.sin(age * 28) * 0.06 * swing;
       }
     }
+    if (tile.what === 'goo') {
+      const wobble = Math.sin(this.time * 3.4 + tile.id) * 0.035;
+      sx *= 1 + wobble;
+      sy *= 1 - wobble;
+    } else if (tile.what === 'baby') turn += Math.sin(this.time * 2.2 + tile.id) * 0.05;
+    const hurry = tile.tick < 6 ? 1 - tile.tick / 6 : 0;
+    if (hurry && !this.calm) turn += Math.sin(this.time * (24 + hurry * 20)) * 0.05 * hurry;
 
-    let style = tile.power ?? 'plain';
+    let style = styleOf(tile);
     if (this.wrong?.ids.has(tile.id) && !tile.power) style = 'wrong';
     let { power } = tile;
-    if (ui.over !== null) {
+    if (ui.over !== null && !tile.what) {
       const reach = ui.over * 11; // rows turned grey so far
       if (row < reach) { style = 'gone'; if (power !== 'queen') power = null; }
     }
-    if (tile.power && style !== 'gone') this.#halo(tile.power, tile.id, x, y, sx);
-    this.#stamp(this.sprites.tile(ui.blank ? '' : tile.ch, style, power), x, y, sx, sy, 1, turn);
+    if (style !== 'gone' && (tile.power || tile.gold)) this.#halo(tile.power ? GLOW[tile.power] : '#ffe169', tile.id, x, y, sx);
+    this.#stamp(ui.blank && !tile.what ? this.sprites.tile('', tile.hidden ? 'plain' : style, power) : this.#sprite(tile, style, power), x, y, sx, sy, 1, turn);
+    if (tile.ice) this.#stamp(this.sprites.frost(), x, y, sx, sy, 1, turn);
+    if (tile.tick !== undefined && style === 'ticking' && !ui.blank) this.#clock(tile.tick, x + this.r * 0.5, y + this.cell * 0.27, hurry);
+  }
+
+  /** The seconds left to use a letter, in a corner of it. */
+  #clock(left, x, y, hurry) {
+    const { ctx, r } = this;
+    ctx.fillStyle = hurry ? '#ff2a12' : '#fff6e2';
+    ctx.strokeStyle = '#7a1c00';
+    ctx.lineWidth = r * 0.07;
+    ctx.beginPath();
+    ctx.arc(x, y, r * (0.29 + 0.03 * hurry * Math.sin(this.time * 16)), 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = hurry ? '#fff' : '#7a1c00';
+    ctx.font = `700 ${r * 0.36}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.ceil(left)), x, y + r * 0.02);
   }
 
   /** The light that pulses behind a power letter. */
-  #halo(power, id, x, y, size) {
+  #halo(color, id, x, y, size) {
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2 + id);
-    this.#stamp(this.sprites.glow(GLOW[power]), x, y, size * (1.02 + pulse * 0.08), undefined, 0.45 + pulse * 0.45);
+    this.#stamp(this.sprites.glow(color), x, y, size * (1.02 + pulse * 0.08), undefined, 0.45 + pulse * 0.45);
   }
 
   #ghosts(dt) {
     this.ghosts = this.ghosts.filter((ghost) => {
+      const { tile, style, cause, fling } = ghost;
+      const draw = (...where) => {
+        this.#stamp(this.#sprite(tile, style), ...where);
+        if (tile.ice) this.#stamp(this.sprites.frost(), ...where);
+      };
       if (ghost.wait > 0) {
         ghost.wait -= dt;
-        this.#stamp(this.sprites.tile(ghost.ch, ghost.style, ghost.power), ghost.x, ghost.y, ghost.cause === 'word' ? 1.07 : 1);
+        const size = cause === 'word' ? 1.07 : 1;
+        // Letters about to be blown up tremble and swell.
+        const near = cause === 'boom' && !this.calm ? clamp(1 - ghost.wait / 0.35) : 0;
+        draw(ghost.x + spread(near * 2.4), ghost.y + spread(near * 2.4), size + near * 0.08);
         return true;
       }
       if (ghost.age === 0) {
-        const colors = ghost.power
-          ? [GLOW[ghost.power], '#fff', STYLES[ghost.style].bottom]
-          : [STYLES[ghost.style].bottom, STYLES[ghost.style].top, '#ffcf5c'];
-        this.burst(ghost.x, ghost.y, colors, ghost.cause === 'word' ? 9 : 6);
+        const { top, bottom } = STYLES[style] ?? { top: '#c9bfb2', bottom: '#8d857c' };
+        const colors = tile.what === 'rock' ? ['#c9bfb2', '#8d857c', '#6e675f'] : tile.what === 'goo' ? ['#9be04a', '#5fae1e', '#d6ff9a']
+          : tile.power ? [GLOW[tile.power], '#fff', bottom] : [bottom, top, '#ffcf5c'];
+        if (cause !== 'drip') this.burst(ghost.x, ghost.y, colors, { word: 9, boom: 4, finale: 7 }[cause] ?? 6);
       }
       ghost.age += dt;
+      if (fling) {
+        const t = ghost.age / 0.85;
+        if (t >= 1) return false;
+        fling.vy += 900 * dt;
+        ghost.x += fling.vx * dt;
+        ghost.y += fling.vy * dt;
+        draw(ghost.x, ghost.y, lerp(1.15, 0.5, t), undefined, t > 0.6 ? (1 - t) / 0.4 : 1, fling.spin * ghost.age);
+        return true;
+      }
+      if (cause === 'drip') {
+        const t = ghost.age / 0.55;
+        if (t >= 1) return false;
+        draw(ghost.x, ghost.y + t * t * this.cell * 2.4, lerp(1, 0.62, t), lerp(1, 1.25, Math.min(1, t * 2)), 1 - t * t);
+        return true;
+      }
       const t = ghost.age / 0.2;
       if (t >= 1) return false;
-      this.#stamp(this.sprites.tile(ghost.ch, ghost.style, ghost.power), ghost.x, ghost.y,
-        t < 0.35 ? lerp(1.07, 1.28, t / 0.35) : lerp(1.28, 0.2, (t - 0.35) / 0.65), undefined, 1 - t * t);
+      draw(ghost.x, ghost.y, t < 0.35 ? lerp(1.07, 1.28, t / 0.35) : lerp(1.28, 0.2, (t - 0.35) / 0.65), undefined, 1 - t * t);
       return true;
     });
   }
@@ -477,12 +723,11 @@ export class Renderer {
       ring.age += dt;
       const t = ring.age / ring.life;
       if (t >= 1) return false;
-      const ease = 1 - (1 - t) ** 3;
       ctx.globalAlpha = (1 - t) * 0.95;
       ctx.strokeStyle = ring.color;
       ctx.lineWidth = ring.width * (1 - t) + 0.5;
       ctx.beginPath();
-      ctx.arc(ring.x, ring.y, lerp(ring.from, ring.to, ease), 0, TAU);
+      ctx.arc(ring.x, ring.y, lerp(ring.from, ring.to, outCubic(t)), 0, TAU);
       ctx.stroke();
       ctx.globalAlpha = 1;
       return true;
@@ -521,6 +766,55 @@ export class Renderer {
     });
   }
 
+  /** Wind that blows the letters to one side, and the cold while the bees are frozen. */
+  #weather(game, dt) {
+    const { ctx, width, r } = this;
+    const { place } = game.rules;
+    if ((place === 'left' || place === 'right') && !this.calm) {
+      const way = place === 'left' ? -1 : 1;
+      ctx.strokeStyle = '#fff';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 6; i++) {
+        const long = r * (2.4 + (i % 3));
+        const run = (this.time * (150 + i * 34) + i * 190) % (width + long * 2);
+        const x = way > 0 ? run - long : width + long - run;
+        const y = this.top - this.cell * 0.9 + ((i * 0.37) % 1) * this.boardHeight * 0.9;
+        ctx.globalAlpha = 0.26 + 0.1 * (i % 2);
+        ctx.lineWidth = r * 0.09;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.bezierCurveTo(x + way * long * 0.3, y - r * 0.4, x + way * long * 0.6, y + r * 0.4, x + way * long, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    this.chill = clamp(this.chill + (game.s.frozen ? dt * 3 : -dt * 2));
+    if (!this.chill) return;
+    ctx.fillStyle = '#eafaff';
+    for (let i = 0; i < 26; i++) {
+      const fall = (this.time * (34 + (i % 5) * 9) + i * 97) % (this.boardHeight + this.cell * 2);
+      ctx.globalAlpha = this.chill * 0.9;
+      ctx.beginPath();
+      ctx.arc(((i * 61.8) % 100) / 100 * width + Math.sin(this.time + i) * 9, this.lane - this.cell + fall, r * (0.06 + (i % 3) * 0.035), 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** The lights are out, but for a little lamp at the fingertip. */
+  #darkness(game, finger, dt) {
+    this.dim = clamp(this.dim + (game.s.dark ? dt * 5 : -dt * 4));
+    if (!this.dim) return;
+    const { ctx } = this;
+    const { x, y } = finger ?? { x: this.width / 2, y: -999 };
+    const light = ctx.createRadialGradient(x, y, this.cell * 0.7, x, y, this.cell * 2.1);
+    light.addColorStop(0, `rgba(14, 8, 44, ${0.1 * this.dim})`);
+    light.addColorStop(1, `rgba(14, 8, 44, ${0.965 * this.dim})`);
+    ctx.fillStyle = light;
+    ctx.fillRect(-30, -30, this.width + 60, this.height + 60);
+  }
+
   /**
    * Where the bees wait when the hive is full: in a line from the first one
    * towards the nearer side, which leaves the most room for the message. From
@@ -537,10 +831,13 @@ export class Renderer {
 
   #bees(game, dt, over) {
     const size = this.r * 0.95;
-    const waiting = over ? [] : game.s.bees.filter((bee) => bee.waiting);
+    const { speed, speedUp } = game.rules;
+    const kind = speed < 0.8 ? 'sleepy' : speed > 1 || speedUp ? 'speedy' : 'worker';
+    const all = this.done ? [] : game.s.bees;
+    const waiting = over ? [] : all.filter((bee) => bee.waiting);
     const line = waiting.length ? this.#line(waiting) : null;
     // The one with a gift comes last, so that no other bee hides it.
-    const order = [...game.s.bees].sort((a, b) => Boolean(a.power) - Boolean(b.power));
+    const order = [...all].sort((a, b) => Boolean(a.power) - Boolean(b.power));
     for (const bee of order) {
       let view = this.bees.get(bee.id);
       const tx = line?.get(bee.id) ?? this.cellX(bee.col);
@@ -572,13 +869,14 @@ export class Renderer {
       if (!over) view.y = this.lane;
       const swing = clamp((tx - view.x) / 120, -1, 1) * 0.16;
       if (!over) {
-        const power = bee.power ?? null;
-        if (power) this.#halo(power, bee.id, x - swing * 12, y, CARRY * 1.12);
-        this.#stamp(this.sprites.tile(bee.ch, power ?? (bee.waiting ? 'wrong' : 'plain'), power), x - swing * 12, y, CARRY, CARRY, 1, -swing);
+        const tile = { ...bee, ...bee.twist };
+        if (bee.power) this.#halo(GLOW[bee.power], bee.id, x - swing * 12, y, CARRY * 1.12);
+        this.#stamp(this.#sprite(tile, bee.waiting && !bee.power && !tile.what ? 'wrong' : styleOf(tile)), x - swing * 12, y, CARRY, CARRY, 1, -swing);
+        if (tile.ice) this.#stamp(this.sprites.frost(), x - swing * 12, y, CARRY, CARRY, 1, -swing);
       }
-      this.#bee(x, y - this.cell * 0.42, size, view.side, view.phase);
+      this.#bee(x, y - this.cell * 0.42, size, view.side, view.phase, kind);
     }
-    if (line) this.#countdown(this.bees.get(waiting[0].id).x, [...line.values()], game.s.grace / TUNING.grace);
+    if (line) this.#countdown(this.bees.get(waiting[0].id).x, [...line.values()], game.s.grace / game.rules.grace);
     for (const id of this.bees.keys()) if (!game.s.bees.some((bee) => bee.id === id)) this.bees.delete(id);
 
     this.leaving = this.leaving.filter((bee) => {
@@ -587,7 +885,27 @@ export class Renderer {
       const x = bee.x + bee.side * t * t * 420;
       const y = bee.y - this.cell * 0.42 - t * 60 - t * t * 60;
       if (x < -60 || x > this.width + 60 || t > 2) return false;
-      this.#bee(x, y, size, bee.side, bee.phase);
+      this.#bee(x, y, size, bee.side, bee.phase, kind);
+      return true;
+    });
+  }
+
+  /** Helpers, wasps and babies on their way out. */
+  #carriers(dt) {
+    const size = this.r * 0.95;
+    this.carriers = this.carriers.filter((carrier) => {
+      const { by, tile, side, phase } = carrier;
+      carrier.age += dt;
+      const t = carrier.age;
+      if (t > 1.7) return false;
+      const x = carrier.x + side * (t * 30 + t * t * 190) + Math.sin(t * 9) * 5;
+      const y = carrier.y - t * 90 - t * t * 330;
+      if (by === 'home') {
+        this.#stamp(this.sprites.tile('', 'baby', null), x, y, lerp(1, 0.75, clamp(t)), undefined, 1, Math.sin(t * 8) * 0.14);
+        return true;
+      }
+      this.#stamp(this.#sprite(tile, styleOf(tile)), x, y, lerp(1, CARRY, clamp(t / 0.3)), undefined, 1, Math.sin(t * 9) * 0.08);
+      this.#bee(x, y - this.cell * 0.46, size * 1.1, side, phase, by === 'wasp' ? 'wasp' : 'helper');
       return true;
     });
   }
@@ -629,14 +947,14 @@ export class Renderer {
     }
   }
 
-  #bee(x, y, size, side, phase, sheet = this.sprites) {
+  #bee(x, y, size, side, phase, kind = 'worker', sheet = this.sprites) {
     const { ctx } = this;
     const fit = size / (sheet.r * 0.95); // the sprite is painted at this size
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(side < 0 ? -1 : 1, 1);
-    paintWings(ctx, 0, 0, size, Math.sin(this.time * 62 + phase));
-    ctx.drawImage(sheet.bee(), (-sheet.width / 2) * fit, (-sheet.height / 2) * fit, sheet.width * fit, sheet.height * fit);
+    paintWings(ctx, 0, 0, size, Math.sin(this.time * (kind === 'sleepy' ? 34 : 62) + phase));
+    ctx.drawImage(sheet.bee(kind), (-sheet.width / 2) * fit, (-sheet.height / 2) * fit, sheet.width * fit, sheet.height * fit);
     ctx.restore();
   }
 
@@ -683,7 +1001,7 @@ export class Renderer {
       ctx.globalAlpha = t > 0.7 ? (1 - t) / 0.3 : 1;
       ctx.font = `700 ${float.size}px ${FONT}`;
       ctx.lineWidth = float.size * 0.24;
-      ctx.strokeStyle = '#4a2a0a';
+      ctx.strokeStyle = float.edge;
       ctx.strokeText(float.text, 0, 0);
       ctx.fillStyle = float.color;
       ctx.fillText(float.text, 0, 0);
@@ -729,14 +1047,16 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  /** The start screen: the name in honeycomb, with bees going about their day. */
+  // --------------------------------------------------------------- title
+
+  /** The start screen: the name in honeycomb over turning rays, with bees going about their day. */
   drawTitle(space, dt) {
     const { ctx, width } = this;
     this.time += dt;
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     ctx.clearRect(0, 0, width, this.height);
     const midY = space.top + space.height / 2;
-    const r = Math.min((width - 36) / 6.9, space.height / 4.7, 56);
+    const r = Math.min((width - 30) / 6.9, space.height / 4.5, 58);
     if (this.title?.r !== r || this.title.scale !== this.scale) this.title = new SpriteSheet(r, this.scale);
     const sheet = this.title;
     const cell = r * SQRT3;
@@ -744,20 +1064,37 @@ export class Renderer {
     this.titleSince ??= this.time;
     const age = this.time - this.titleSince;
 
-    [...'BUZZFALL'].forEach((letter, i) => {
+    const reach = Math.max(width, space.height) * 0.86;
+    const light = ctx.createRadialGradient(midX, midY, r, midX, midY, reach);
+    light.addColorStop(0, 'rgba(255, 250, 214, .8)');
+    light.addColorStop(0.5, 'rgba(255, 246, 190, .3)');
+    light.addColorStop(1, 'rgba(255, 246, 190, 0)');
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const angle = this.time * (this.calm ? 0 : 0.12) + (i * TAU) / 12;
+      ctx.moveTo(midX, midY);
+      ctx.arc(midX, midY, reach, angle, angle + TAU / 26);
+    }
+    ctx.fill();
+
+    this.letters = [...'BUZZFALL'].map((letter, i) => {
       const row = i < 4 ? 0 : 1;
       const col = i % 4;
       const x = midX + (col - 1.5) * 1.5 * r;
       const rest = midY + (row - 0.5) * cell + (col % 2 === 0 ? -0.25 : 0.25) * cell;
       const t = clamp((age - ((1 - row) * 0.3 + col * 0.07)) / 0.5);
-      if (!t && !this.calm) return;
+      if (!t && !this.calm) return { x, y: -99 };
       const drop = this.calm ? 0 : (1 - outBounce(t)) * (rest + cell);
       const bob = this.calm ? 0 : Math.sin(this.time * 1.6 + i * 0.8) * 2.2;
       const y = rest - drop + bob;
-      const style = i === 1 || i === 4 ? 'honey' : 'plain';
-      const sprite = sheet.tile(letter.toLowerCase(), style, null);
-      ctx.drawImage(sprite, x - sheet.width / 2, y - sheet.height / 2, sheet.width, sheet.height);
+      const style = ['picked', 'honey', 'valid', 'plain', 'gold', 'plain', 'ticking', 'picked'][i];
+      const poke = this.poked?.i === i ? this.time - this.poked.at : 1; // you can tap them
+      const size = 1 + (poke < 0.5 ? Math.sin(poke * 25) * 0.22 * (1 - poke * 2) : 0);
+      ctx.drawImage(sheet.tile(letter.toLowerCase(), style, null), x - (sheet.width * size) / 2, y - (sheet.height * size) / 2, sheet.width * size, sheet.height * size);
+      return { x, y };
     });
+    this.titleSize = cell;
 
     if (this.calm) return;
     for (let i = 0; i < 3; i++) {
@@ -765,8 +1102,18 @@ export class Renderer {
       const x = midX + Math.sin(pace) * width * 0.44;
       const y = midY + Math.sin(pace * 2.3 + i) * cell * 0.35 + (i - 0.8) * cell * 0.75;
       const side = Math.cos(pace) < 0 ? -1 : 1;
-      this.#bee(x, y, r * (0.62 + i * 0.08), side, i * 2, sheet);
+      this.#bee(x, y, r * (0.62 + i * 0.08), side, i * 2, ['worker', 'sleepy', 'helper'][i], sheet);
     }
+    this.#bits(dt);
+  }
+
+  /** The letter of the title at this point jumps. Returns which one it was, or -1. */
+  poke(x, y) {
+    const i = (this.letters ?? []).findIndex((letter) => Math.hypot(letter.x - x, letter.y - y) < this.titleSize * 0.52);
+    if (i === -1) return i;
+    this.poked = { i, at: this.time };
+    this.burst(this.letters[i].x, this.letters[i].y, ['#ffd34d', '#ff9d0a', '#fff'], 14, { speed: 260, size: 0.16 });
+    return i;
   }
 }
 

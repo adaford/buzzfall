@@ -1,7 +1,7 @@
 // Turns a finger moving over the hive into a word. The next letter may touch
-// any letter picked so far, not only the last one.
+// any letter picked so far, not only the last one, unless the level says so.
 
-import { touching } from './engine.js';
+import { touching } from './hex.js';
 
 export class Drag {
   /** @param {import('./engine.js').Game} game */
@@ -16,6 +16,11 @@ export class Drag {
    * @returns {'pick' | 'unpick' | null} what that did, if anything
    */
   touch(id) {
+    if (!this.game.canPick(id)) return null;
+    this.game.reveal(id);
+    // A bee may have carried off one of the letters taken back, and others may
+    // have hung on it.
+    if (this.undone.some((other) => !this.game.canPick(other))) this.undone = [];
     const { path, undone } = this;
     if (!path.length) {
       path.push(id);
@@ -42,11 +47,13 @@ export class Drag {
 
   #reaches(ids, id) {
     const spot = this.game.find(id);
-    return ids.some((other) => touching(this.game.find(other), spot));
+    const from = this.game.rules.inLine ? ids.slice(-1) : ids;
+    return from.some((other) => touching(this.game.find(other), spot));
   }
 
   #leadsOn(ids) {
-    return this.game.lexicon.starts(this.game.parts(ids));
+    // Spelling backwards, the first letters say nothing about where it leads.
+    return !this.game.rules.backwards && this.game.lexicon.starts(this.game.parts(ids));
   }
 }
 

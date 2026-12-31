@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { soundNames } from '../js/audio.js';
+import { icon } from '../js/icons.js';
+
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 const exists = (file) => existsSync(new URL(`../${file}`, import.meta.url));
 const list = (folder) => readdirSync(new URL(`../${folder}`, import.meta.url)).map((name) => `${folder}/${name}`);
@@ -50,8 +53,25 @@ test('words that only Scrabble players know are out', () => {
 test('the offline copy lists every file the game loads, and nothing missing', () => {
   const files = [...read('sw.js').match(/const FILES = \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   for (const file of files) if (file !== './') assert.ok(exists(file), `${file} is listed in sw.js but missing`);
-  const shipped = [...list('js'), 'data/words.txt', ...list('fonts').filter((name) => name.endsWith('.woff2')), 'styles.css', 'manifest.webmanifest'];
+  const styles = readdirSync(new URL('..', import.meta.url)).filter((name) => name.endsWith('.css'));
+  const shipped = [...list('js'), 'data/words.txt', ...list('fonts').filter((name) => name.endsWith('.woff2')), ...styles, 'manifest.webmanifest'];
   for (const file of shipped) assert.ok(files.includes(file), `add ${file} to FILES in sw.js`);
+});
+
+test('every sound that is played exists', () => {
+  const used = new Set(['pick', 'unpick', 'honey', 'bomb', 'bolt', 'queen']); // what play(how) and play(power) can be
+  for (const file of list('js')) {
+    for (const [, call] of read(file).matchAll(/\bplay\((.*)/g)) {
+      for (const [, name] of call.matchAll(/(?<!=== )'(\w+)'/g)) used.add(name);
+    }
+  }
+  assert.ok(used.size > 30);
+  assert.deepEqual([...used].filter((name) => !soundNames.includes(name)), []);
+});
+
+test('every icon the page asks for exists', () => {
+  const used = ['pause', 'boom', 'star', 'sound', 'mute', 'map', 'book', 'help', 'home', 'back', 'close'];
+  for (const name of used) assert.match(icon(name), /<(path|circle|rect|g)/, name);
 });
 
 test('every link in the page points at a real file, from any folder', () => {

@@ -7,6 +7,19 @@ export const VALUES = {
   n: 1, o: 1, p: 3, qu: 8, r: 1, s: 1, t: 1, u: 2, v: 5, w: 4, x: 8, y: 3, z: 8,
 };
 
+/** A tile that can be any letter. */
+export const JOKER = '*';
+
+/** Pairs that make a two-letter tile useful, the best ones more often. */
+export const DUOS = ('th th er er er in in st st re re ed ed es an on en ar or al ea ea ou ch ch sh sh ' +
+  'ee oo ai le le ly tr br cr gr pl cl ck nd nt ng at it ow ay').split(' ');
+
+/** What a tile's letters are worth. A joker counts as one. */
+export const worth = (ch) => VALUES[ch] ?? [...ch].reduce((sum, letter) => sum + (VALUES[letter] ?? 1), 0);
+
+/** Is this something a tile can say? */
+export const isLetters = (ch) => ch in VALUES || ch === JOKER || ch === 'ing' || DUOS.includes(ch);
+
 const WEIGHTS = {
   a: 8.6, e: 11.4, i: 7.4, o: 7.0, u: 3.4,
   r: 6.6, s: 6.8, t: 6.6, n: 6.0, l: 5.2, d: 4.0, c: 3.4, m: 2.8, p: 3.1,
@@ -46,27 +59,40 @@ export function affinity(a, b) {
  * @param {() => number} random returns 0 to 1
  * @param {string[]} board letters already on the board or on their way
  * @param {(string|null)[]} neighbours letters it will land beside
- * @param {number} help how strongly to favour friendly neighbours, 0 to 1
+ * @param {object} [wishes] see RULES in perks.js
+ * @param {number} [wishes.vowels] the share of vowels to aim for
+ * @param {Object<string, number>} [wishes.more] letter -> times as often
+ * @param {string} [wishes.only] the only letters allowed
+ * @param {string} [wishes.missing] letters that must not come
+ * @param {number} [wishes.help] how strongly to favour friendly neighbours, 0 to 1
  */
-export function pickLetter(random, board, neighbours, help = 0.6) {
+export function pickLetter(random, board, neighbours, { vowels: target = VOWEL_TARGET, more = {}, only = '', missing = '', help = 0.6 } = {}) {
   const counts = new Map();
   let vowels = 0;
   let rare = 0;
-  for (const ch of board) {
-    counts.set(ch, (counts.get(ch) || 0) + 1);
-    if (VOWELS.has(ch)) vowels++;
-    if (RARE.has(ch)) rare++;
+  let all = 0;
+  for (const tile of board) {
+    for (const ch of tile === 'qu' ? [tile] : tile) {
+      if (ch === JOKER) continue;
+      counts.set(ch, (counts.get(ch) || 0) + 1);
+      all++;
+      if (VOWELS.has(ch)) vowels++;
+      if (RARE.has(ch)) rare++;
+    }
   }
-  const share = board.length ? vowels / board.length : VOWEL_TARGET;
-  // Lean harder as the board drifts further from a healthy mix.
-  const lean = Math.min(3, Math.max(0.33, Math.exp((VOWEL_TARGET - share) * 7)));
+  const share = all ? vowels / all : target;
+  // Lean harder as the board drifts further from the mix to aim for.
+  const lean = Math.min(3, Math.max(0.33, Math.exp((target - share) * 7)));
+  const usual = (target / (1 - target)) / (VOWEL_TARGET / (1 - VOWEL_TARGET));
 
   let total = 0;
   const weights = LETTERS.map((ch) => {
-    let w = WEIGHTS[ch];
-    if (VOWELS.has(ch)) w *= lean;
-    if (RARE.has(ch) && rare >= 1) w *= rare >= 2 ? 0 : 0.25;
-    w /= 1 + 0.45 * Math.max(0, (counts.get(ch) || 0) - WEIGHTS[ch] / 4);
+    if ((only && !only.includes(ch)) || missing.includes(ch)) return 0;
+    const times = more[ch] ?? 1;
+    let w = WEIGHTS[ch] * times;
+    if (VOWELS.has(ch)) w *= lean * usual;
+    if (RARE.has(ch) && times === 1 && rare >= 1) w *= rare >= 2 ? 0 : 0.25;
+    w /= 1 + 0.45 * Math.max(0, (counts.get(ch) || 0) - (WEIGHTS[ch] * times) / 4);
     let friendly = 0;
     for (const n of neighbours) friendly += affinity(ch, n);
     w *= 1 + help * friendly;
@@ -77,7 +103,7 @@ export function pickLetter(random, board, neighbours, help = 0.6) {
   let roll = random() * total;
   for (let i = 0; i < LETTERS.length; i++) {
     roll -= weights[i];
-    if (roll <= 0) return LETTERS[i];
+    if (weights[i] && roll <= 0) return LETTERS[i];
   }
-  return 'e';
+  return missing.includes('e') ? 'a' : 'e';
 }

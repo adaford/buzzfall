@@ -1,0 +1,109 @@
+/* The level map. 1cqw is a hundredth of its width: see js/map.js. */
+
+.map-root {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none;
+  background: #8fcbff;
+}
+.map-root::-webkit-scrollbar { display: none; }
+.map-land { position: relative; container-type: inline-size; }
+.map-worlds { display: flex; flex-direction: column-reverse; } /* the first world is the lowest */
+
+/* Worlds off the screen cost nothing, and what moves in them stands still. */
+.map-world {
+  --node: max(62px, 16.4cqw);
+  position: relative;
+  flex: none;
+  height: var(--tall);
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: 100cqw var(--tall);
+}
+.map-head { position: relative; flex: none; height: 32.5cqw; }
+.map-art, .map-honey { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.map-honey { pointer-events: none; }
+.map-sign { font-family: Fredoka, ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif; font-weight: 700; text-anchor: middle; }
+
+/* ---------------------------------------------------------------- levels */
+
+.map-level {
+  position: absolute;
+  width: var(--node); height: var(--node);
+  margin: calc(var(--node) / -2) 0 0 calc(var(--node) / -2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #6a3200;
+  font: 700 calc(var(--node) * .4)/1 Fredoka, ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.map-last { --node: max(78px, 20.5cqw); margin-top: calc(var(--node) / -2 + 20px); } /* its crown needs room */
+.map-now { --node: max(76px, 20cqw); z-index: 1; }
+.map-now.map-last { --node: max(88px, 23cqw); }
+.map-level::before { content: ''; position: absolute; inset: -30%; background: var(--face) center / 100% 100%; }
+.map-level b { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 1%; text-shadow: 0 .06em 0 #fff3a8; }
+.map-level b.map-long { font-size: .8em; }
+.map-level i { position: absolute; left: -5%; top: 79%; width: 110%; height: 46%; background: center / 100% 100%; pointer-events: none; }
+.map-now b, .map-hard b { color: #fff; text-shadow: 0 .08em 0 #0a3a94; }
+.map-hard b { text-shadow: 0 .08em 0 #4a1184; }
+.map-shut b { color: #8b775a; text-shadow: 0 .05em 0 #fffdf6; }
+.map-shut.map-hard b { color: #7f63a6; }
+.map-level:not(.map-shut):active::before, .map-level:not(.map-shut):active b { transform: translateY(4%) scale(.94); }
+.map-now i { left: -42%; top: -42%; width: 184%; height: 184%; background-image: var(--map-halo); z-index: -1; animation: map-halo 1.5s ease-in-out infinite alternate; }
+
+/* ------------------------------------------------------------ bee, honey */
+
+.map-over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.map-pour { position: absolute; overflow: visible; }
+.map-bee { position: absolute; left: 0; bottom: 0; width: 0; height: 0; will-change: transform; }
+.map-hover { position: absolute; left: -34px; top: -40px; width: 68px; height: 68px; animation: map-hover 1.1s ease-in-out infinite alternate; }
+.map-hover canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map-left .map-hover { scale: -1 1; }
+.map-wings { transform-origin: 50% 46%; animation: map-beat .09s linear infinite alternate; }
+.map-drop { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: #ffb327; }
+.map-drop1 { background: #fff6c4; }
+.map-drop2 { width: 8px; height: 8px; margin: -4px; background: #ffe169; }
+
+/* ---------------------------------------------------------- what moves */
+
+.map-m { position: absolute; pointer-events: none; animation: 5s ease-in-out infinite alternate; }
+.map-m svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.map-sway { transform-origin: 50% 95%; animation-name: map-sway; }
+.map-bob { animation-name: map-bob; }
+.map-float { animation-name: map-float; }
+.map-twinkle { animation-name: map-twinkle; }
+.map-drift { animation-name: map-drift; animation-timing-function: linear; animation-direction: normal; }
+.map-fall { animation-name: map-fall; animation-timing-function: linear; animation-direction: normal; }
+.map-spin { animation-name: map-turn; animation-timing-function: linear; animation-direction: normal; }
+.map-roll { animation-name: map-drift; animation-timing-function: linear; animation-direction: normal; }
+.map-roll svg { animation: map-turn 2.4s linear infinite; }
+.map-flit { animation-name: map-flit; }
+.map-flit svg { animation: map-flap .2s ease-in-out infinite alternate; }
+
+@keyframes map-halo { from { transform: scale(.78); opacity: .65; } to { transform: scale(1.04); opacity: 1; } }
+@keyframes map-hover { from { transform: translateY(3px) rotate(-3deg); } to { transform: translateY(-5px) rotate(3deg); } }
+@keyframes map-beat { from { transform: rotate(-9deg); } to { transform: rotate(9deg) scaleY(.72); } }
+@keyframes map-sway { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+@keyframes map-bob { from { transform: translateY(5%); } to { transform: translateY(-7%); } }
+@keyframes map-float { from { transform: translate(-5cqw, 4cqw); opacity: .25; } 50% { opacity: 1; } to { transform: translate(5cqw, -5cqw); opacity: .35; } }
+@keyframes map-twinkle { from { transform: scale(.3) rotate(-20deg); opacity: 0; } to { transform: scale(1) rotate(20deg); opacity: 1; } }
+@keyframes map-drift { from { transform: translateX(-20cqw); } to { transform: translateX(120cqw); } }
+@keyframes map-fall {
+  0% { transform: translate(0, -20cqw) rotate(0); opacity: 0; }
+  12% { opacity: 1; }
+  35% { transform: translate(6cqw, 15cqw) rotate(100deg); }
+  65% { transform: translate(-4cqw, 44cqw) rotate(190deg); }
+  88% { opacity: 1; }
+  100% { transform: translate(4cqw, 80cqw) rotate(320deg); opacity: 0; }
+}
+@keyframes map-turn { to { transform: rotate(1turn); } }
+@keyframes map-flit { 0% { transform: translate(0, 0) rotate(-8deg); } 30% { transform: translate(9cqw, -7cqw) rotate(12deg); } 65% { transform: translate(-3cqw, -13cqw) rotate(-14deg); } 100% { transform: translate(12cqw, -3cqw) rotate(10deg); } }
+@keyframes map-flap { from { transform: scaleX(1); } to { transform: scaleX(.35); } }
+
+/* Named one by one: a * here holds up the whole map for a moment. */
+.map-away :is(.map-m, .map-m svg, .map-hover, .map-wings, .map-now i),
+.map-rest :is(.map-m, .map-m svg, .map-hover, .map-wings, .map-now i) { animation-play-state: paused !important; }
+.map-calm * { animation: none !important; }
