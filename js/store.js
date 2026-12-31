@@ -63,13 +63,17 @@ function readMap() {
 }
 Object.assign(progress, readMap());
 
+/** The game may be open twice: take in what the other window has stored since. */
+export function catchUp() {
+  const now = readMap();
+  if (!now) return;
+  const { stars } = progress;
+  progress.stars = Array.from({ length: Math.max(stars.length, now.stars.length) }, (_, i) => Math.max(stars[i] ?? 0, now.stars[i] ?? 0));
+  progress.seen = [...new Set([...progress.seen, ...now.seen])];
+}
+
 function saveMap() {
-  const now = readMap(); // from the other window, if there is one
-  if (now) {
-    const { stars } = progress;
-    progress.stars = Array.from({ length: Math.max(stars.length, now.stars.length) }, (_, i) => Math.max(stars[i] ?? 0, now.stars[i] ?? 0));
-    progress.seen = [...new Set([...progress.seen, ...now.seen])];
-  }
+  catchUp();
   write(MAP, progress);
 }
 
@@ -79,11 +83,15 @@ export const starsOf = (level) => progress.stars[level - 1] ?? 0;
 export const allStars = () => progress.stars.reduce((sum, n) => sum + n, 0);
 export const lossesOn = (level) => Number(progress.losses[level]) || 0;
 
+/** Returns whether it was the first time. */
 export function finished(level, stars) {
-  if (level > nextLevel()) return;
+  catchUp();
+  const next = nextLevel();
+  if (level > next) return false;
   progress.stars[level - 1] = Math.max(starsOf(level), stars);
   delete progress.losses[level];
   saveMap();
+  return level === next;
 }
 
 export function failed(level) {

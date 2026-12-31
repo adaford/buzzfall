@@ -17,7 +17,7 @@ import { $, forgetPictures, middle, number } from './pictures.js';
 import { rankFor } from './ranks.js';
 import { LANE, Renderer } from './render.js';
 import {
-  allStars, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsOf,
+  allStars, catchUp, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsOf,
 } from './store.js';
 import { WORLDS } from './worlds.js';
 
@@ -220,7 +220,11 @@ function back() {
 /** The second half of a double tap must not press a button on the next screen. */
 const tooSoon = () => fx.wiping || performance.now() - openedAt < 350;
 
-const saved = (kind) => lexicon && Game.restore(lexicon, loadGame(kind));
+/** The game in progress, or null. @param {'endless' | 'level'} kind */
+function saved(kind) {
+  const game = lexicon && Game.restore(lexicon, loadGame(kind));
+  return game && Boolean(game.s.stage) === (kind === 'level') ? game : null;
+}
 const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 // -------------------------------------------------------- the start screen
@@ -411,8 +415,8 @@ function win() {
   endGame();
   const { s } = game;
   const { n } = s.stage;
-  const news = { n, stars: Math.min(3, 1 + s.stars), first: n === nextLevel(), rank: rankFor(allStars()).name };
-  finished(n, news.stars);
+  const news = { n, stars: Math.min(3, 1 + s.stars), rank: rankFor(allStars()).name };
+  news.first = finished(n, news.stars);
   saveGame('level', null);
   renderer.onWon(game);
   // Give the last word its moment, and a challenge done with it its bang.
@@ -721,6 +725,7 @@ function listen() {
       hush();
     } else {
       unlock();
+      catchUp();
       if (lexicon) paint();
       fx.repaint();
       map.repaint();

@@ -1144,7 +1144,7 @@ function isValidState(s) {
       && [s.score, s.level, s.cleared, s.grace, s.spawnIn, s.seed, s.nextId].every(Number.isFinite)
       && s.level >= 1
       && (!s.stage || (s.goal.type in GOALS && Number.isFinite(s.goal.have) && s.goal.need > 0
-        && s.stage.pace > 0 && s.stage.perks.every((perk) => perk.split(':')[0] in PERKS)));
+        && s.stage.n >= 1 && s.stage.pace > 0 && s.stage.perks.every((perk) => perk.split(':')[0] in PERKS)));
   } catch {
     return false;
   }

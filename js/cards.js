@@ -54,7 +54,6 @@ export function level(stage, { stars, reels, other }) {
   $('card').classList.toggle('hard', hard);
   $('card-title').textContent = hard ? `Hard level ${n}` : `Level ${n}`;
   $('card-stars').innerHTML = starLine(stars);
-  $('card-how').hidden = knowsStars() || perks.length > (innerHeight < 640 ? 2 : 3); // where there is room
   $('card-goal').innerHTML = goalLine(goal);
   $('card-perks').innerHTML = perkLines(perks, { fresh, reels });
   const tips = [
@@ -64,6 +63,7 @@ export function level(stage, { stars, reels, other }) {
   ].filter(Boolean);
   $('card-tip').innerHTML = tips.join('<br>');
   $('card-tip').hidden = !tips.length;
+  $('card-how').hidden = knowsStars() || perks.length + tips.length > (innerHeight < 640 ? 2 : 3); // where there is room
   stopReels();
   if (reels) roll(perks);
 }
