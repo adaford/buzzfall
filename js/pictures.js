@@ -20,7 +20,7 @@ export function again(el, name) {
 }
 
 /** Three stars with the first n of them lit. */
-export const starRow = (n, star = icon('star')) => [1, 2, 3].map((i) => `<span${i <= n ? ' class="on"' : ''}>${star}</span>`).join('');
+export const starRow = (n) => [1, 2, 3].map((i) => `<span${i <= n ? ' class="on"' : ''}>${icon('star')}</span>`).join('');
 
 const STAR = 'M12 3 14.94 8.75 21.32 9.77 16.76 14.35 17.76 20.73 12 17.8 6.24 20.73 7.24 14.35 2.68 9.77 9.06 8.75z';
 

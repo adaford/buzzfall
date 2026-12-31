@@ -472,11 +472,11 @@ test('Brain Freeze keeps the bees away for a while, but not when there is nothin
     const game = level(['freeze'], { columns: [...word].map((ch, i) => [ch, ...(above[i] ?? [])]), pace: 1 });
     game.s.spawnIn = 1;
     assert.ok(game.submit(ids(game, flat(word.length))).ok);
-    return run(game, 6.5).filter(({ type }) => type === 'bee').length;
+    const events = [...game.events, ...run(game, 6.5)];
+    return { bees: events.filter(({ type }) => type === 'bee').length, isAnnounced: events.some(({ type }) => type === 'frozen') };
   };
-  assert.equal(after('honey', ['c', 'a', 't']), 0);
-  assert.ok(after('cats', ['c', 'a', 't']) >= 5);
-  assert.ok(after('honey') >= 5);
+  assert.deepEqual(after('honey', ['cats', 'cats', 'cats', 'cats']), { bees: 0, isAnnounced: true });
+  for (const few of [after('cats', ['cats', 'cats', 'cats', 'cats']), after('honey')]) assert.ok(few.bees >= 5 && !few.isAnnounced, JSON.stringify(few));
 });
 
 test('Strict Bees bring two letters for a wrong word, but not for two letters', () => {
@@ -751,6 +751,15 @@ test('a challenge for points counts what the word sets off', () => {
     const game = level([], { columns: columns() });
     game.s.ask = { kind: 'points', n, text: '', left: 30, time: 45 };
     assert.equal(Boolean(game.submit(ids(game, flat(3))).boom), boom, `${n} points`);
+  }
+});
+
+test('a challenge to set off a power counts one that another blast sets off', () => {
+  const column = ['x', 'x', 'x'];
+  for (const [power, boom] of [['bomb', true], ['bolt', true], ['honey', false]]) {
+    const game = level([], { columns: [['c', 'x', 'x'], ['a', 'x', 'x'], [['t', { power: 'bolt' }], 'x', ['x', { power: 'bomb' }]], column, column] });
+    game.s.ask = { kind: 'power', power, text: '', left: 30, time: 45 };
+    assert.equal(Boolean(game.submit(ids(game, flat(3))).boom), boom, power);
   }
 });
 

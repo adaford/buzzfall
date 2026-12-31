@@ -6,7 +6,7 @@ import { POWERS } from './engine.js';
 import { goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { PERKS, describe } from './perks.js';
-import { $, BIG_STAR, number, starRow, tilePicture } from './pictures.js';
+import { $, BIG_STAR, number, tilePicture } from './pictures.js';
 import { progress } from './store.js';
 
 const POWER_TEXT = {
@@ -20,6 +20,11 @@ const REEL = 9; // badges that roll past before the right one
 /** A perk as it might be on a level: with a letter, if it has one. */
 const example = (id) => (PERKS[id].letters ? `${id}:${PERKS[id].letters[0]}` : id);
 const anyPerk = () => example(Object.keys(PERKS)[Math.floor(Math.random() * Object.keys(PERKS).length)]);
+/** The three stars, each with what it is for. */
+const starLine = (n) => ['Goal', '1 challenge', '2 challenges']
+  .map((what, i) => `<div><span${i < n ? ' class="on"' : ''}>${BIG_STAR}</span><small>${what}</small></div>`).join('');
+/** Has the player ever earned a star with a challenge? */
+export const knowsStars = () => progress.stars.some((n) => n > 1);
 /** The long ones break where they read best, and so that no gap is left beside the icon. */
 const goalLine = (goal) => `${icon(goal.type, goal.word?.[0])}<span>${goalText(goal).replace(/ (letters of|with|on honey)/, '<br>$1')}</span>`;
 
@@ -48,7 +53,8 @@ export function level(stage, { stars, reels, other }) {
   const fresh = perks.map((perk) => describe(perk).id).filter((id) => !progress.seen.includes(id));
   $('card').classList.toggle('hard', hard);
   $('card-title').textContent = hard ? `Hard level ${n}` : `Level ${n}`;
-  $('card-stars').innerHTML = starRow(stars, BIG_STAR);
+  $('card-stars').innerHTML = starLine(stars);
+  $('card-how').hidden = knowsStars() || perks.length > (innerHeight < 640 ? 2 : 3); // where there is room
   $('card-goal').innerHTML = goalLine(goal);
   $('card-perks').innerHTML = perkLines(perks, { fresh, reels });
   const tips = [
@@ -111,7 +117,7 @@ const WELL_DONE = ['Well done!', 'Bee-autiful!', 'Un-bee-lievable!'];
  */
 export function won({ stars, world, rank, note }) {
   $('won-title').textContent = world ? `World ${world} done!` : WELL_DONE[stars - 1];
-  $('won-stars').innerHTML = starRow(0, BIG_STAR);
+  $('won-stars').innerHTML = starLine(0);
   $('won-score').textContent = '0';
   $('won-rank').className = 'rank';
   $('won-rank').innerHTML = rank ? `${icon('crown')}<span><small>New rank</small>${rank}</span>` : '';

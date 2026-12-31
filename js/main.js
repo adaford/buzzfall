@@ -232,9 +232,9 @@ function paintHome() {
   const n = level ? level.s.stage.n : nextLevel();
   const stuck = unloaded || performance.now() > 12000; // as in index.html
   $('play').disabled = !lexicon && !stuck;
-  $('play').innerHTML = lexicon ? `${level ? 'Continue' : 'Play'}<small>Level ${n}</small>` : stuck ? 'Tap to try again' : 'Loading…';
+  $('play').textContent = lexicon ? 'Play' : stuck ? 'Tap to try again' : 'Loading…';
   const endless = saved('endless');
-  const more = endless ? `Go on from ${number(endless.s.score)}` : record.best ? `Best ${number(record.best)}` : 'How long can you last?';
+  const more = endless?.s.words ? `Go on from ${number(endless.s.score)}` : record.best ? `Best ${number(record.best)}` : 'How long can you last?';
   $('endless').hidden = !lexicon;
   $('endless').innerHTML = `Endless<small>${more}</small>`;
   $('rank').hidden = !allStars();
@@ -443,7 +443,7 @@ function showWin({ n, stars, first, rank: before }) {
     rank,
     note: world && n === LEVEL_COUNT ? `You beat all ${n} levels! The map goes on.`
       : world ? `You made it through ${WORLDS[worldOf(n)].name}!`
-        : rank ? '' : stars === 3 ? 'All three stars!' : 'Each challenge gives a star.',
+        : rank ? '' : ['Do 2 purple challenges on the way for all 3 stars.', 'One more purple challenge for all 3 stars!', 'All three stars!'][stars - 1],
   });
   $('next').dataset.won = first ? n : '';
   tally = 0;
@@ -451,7 +451,7 @@ function showWin({ n, stars, first, rank: before }) {
   play('win');
   soon(0.95, () => fx.confetti());
   if (world) soon(2.1, () => fx.confetti({ power: 1.15 }));
-  for (let i = 0; i < stars; i++) soon(0.4 + i * 0.5, () => slam($('won-stars').children[i], () => play('star', i + 1)));
+  for (let i = 0; i < stars; i++) soon(0.4 + i * 0.5, () => slam($('won-stars').children[i].firstElementChild, () => play('star', i + 1)));
   if (rank) soon(0.6 + stars * 0.5, () => slam($('won-rank'), () => play('rank')));
 }
 
@@ -671,14 +671,9 @@ function listen() {
     play('tap');
     run();
   });
-  tap('play', () => {
-    if (!lexicon) location.reload();
-    else if (saved('level')) playOn('level');
-    else goToMap({ onward: true });
-  });
+  tap('play', () => (lexicon ? goToMap() : location.reload()));
   tap('endless', () => playOn('endless'));
   tap('rank', showNextRank);
-  tap('home-map', () => lexicon && goToMap());
   tap('home-book', () => lookUp('book'));
   tap('home-help', () => lookUp('help'));
   tap('map-home', goHome);
@@ -825,7 +820,9 @@ const REACT = {
   ask({ ask }) {
     hud.ask(ask);
     play('challenge');
-    if (!record.taught.includes('challenge')) coach('Do this and the hive goes BOOM!');
+    if (!game.s.stage) {
+      if (!record.taught.includes('challenge')) coach('Do this and the hive goes BOOM!');
+    } else if (!game.s.stars && !cards.knowsStars()) coach('Do this for a star and a BOOM!');
   },
   expired() {
     hud.unask();
@@ -1012,7 +1009,7 @@ function goOffline() {
 // ------------------------------------------------------------------- begin
 
 for (const [id, name] of Object.entries({
-  'home-map': 'map', 'home-book': 'book', 'home-help': 'help', 'map-home': 'home', 'map-book': 'book', 'map-find': 'back', 'card-close': 'close', 'book-close': 'close',
+  'home-book': 'book', 'home-help': 'help', 'map-home': 'home', 'map-book': 'book', 'map-find': 'back', 'card-close': 'close', 'book-close': 'close', 'how-star': 'star',
 })) $(id).innerHTML = icon(name);
 hud.setUp(fx);
 setSound(record.sound);

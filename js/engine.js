@@ -363,7 +363,7 @@ export class Game {
           this.#addTile(col, row + ROWS + 1 + row * 0.5 + col * 0.18, this.#newTile(col, row));
         }
       }
-      const words = this.words({ max: 6 });
+      const words = this.words({ max: 6, limit: 65 });
       const good = words.length + (words.some(({ word }) => word.length >= 5) ? 20 : 0);
       if (!best || good > best.good) best = { good, columns: s.columns };
       if (good >= 65) break;
@@ -450,6 +450,11 @@ export class Game {
       this.#wordless = this.words({ limit: 1 }).length === 0;
     }
     return this.#wordless;
+  }
+
+  /** True when there is so little to spell that the bees should not rest. */
+  #needsLetters() {
+    return this.count < this.tuning.bareTiles * this.cells / CELLS || this.#isWordless();
   }
 
   /** Why a real word does not count on this level, for the player to read, or ''. */
@@ -578,11 +583,12 @@ export class Game {
       }
     }
 
-    // Points are judged as the player sees them, with all that the word set off.
+    // Points and powers are judged as the player sees them, with all that the word set off.
     if (s.ask?.kind === 'points' && !play.met) {
       const others = [...chain.gone.values()].filter(({ cause }) => cause !== 'word').length;
       play.met = play.points * honeyTimes(chain.honeys) + others * tuning.blastPoints >= s.ask.n;
     }
+    if (s.ask?.kind === 'power' && !play.met) play.met = chain.blasts.some(({ power }) => power === s.ask.power);
     const boom = play.met ? this.#boom(chain, last) : null;
 
     // The word's last letter stays behind, charged.
@@ -615,7 +621,7 @@ export class Game {
       levels: 0,
       filled: [], // places of the goal's word that this one filled
     };
-    if (play.length >= 5 && rules.freeze) {
+    if (play.length >= 5 && rules.freeze && !this.#needsLetters()) {
       s.frozen = rules.freeze;
       this.emit({ type: 'frozen' });
     }
@@ -1015,8 +1021,7 @@ export class Game {
 
     if (s.frozen) {
       s.frozen = Math.max(0, s.frozen - dt);
-      // It is meant as a rest, not as a wait for something to spell.
-      if (this.count < tuning.bareTiles * size || this.#isWordless()) s.frozen = 0;
+      if (this.#needsLetters()) s.frozen = 0;
       if (!s.frozen) this.emit({ type: 'unfrozen' });
     } else {
       const coming = () => this.count + s.bees.length;

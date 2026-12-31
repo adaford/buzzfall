@@ -54,6 +54,7 @@ export class Renderer {
     this.bounce = new Map(); // tile id -> age, for newly charged tiles
     this.flips = new Map(); // tile id -> age, for letters that change or show themselves
     this.picks = new Map(); // tile id -> age, for letters just added to the word
+    this.guided = 0; // letters that the guiding fingertip has reached
     this.slides = new Map(); // tile id -> { dx, dy, age, life }, for letters on the move
     this.shake = 0;
     this.flash = 0;
@@ -476,6 +477,8 @@ export class Renderer {
 
     ctx.drawImage(this.comb, this.left - this.combMargin, this.top - this.combMargin,
       this.comb.width / this.scale, this.comb.height / this.scale);
+    const tip = ui.guide && !ui.blank && this.#guide(game, ui.guide);
+    if (tip) ui = { ...ui, path: tip.path, ok: tip.isWord };
     this.#danger(game);
     this.#tiles(game, ui, dt);
     this.#weather(game, dt);
@@ -486,7 +489,7 @@ export class Renderer {
     this.#carriers(dt);
     this.#bits(dt);
     this.#darkness(game, ui.finger, dt);
-    if (ui.guide) this.#guide(game, ui.guide);
+    if (tip) this.#fingertip(tip);
     this.#floats(dt);
 
     if (this.flash > 0) {
@@ -1010,32 +1013,37 @@ export class Renderer {
     });
   }
 
-  /** A fingertip that traces a real word, to show a new player how. */
-  #guide(game, guide) {
-    const spots = guide.ids.map((id) => game.find(id)).filter(Boolean)
-      .map(({ col, tile }) => ({ x: this.cellX(col), y: this.cellY(col, tile.y) }));
-    if (spots.length < guide.ids.length) return;
-    const { ctx } = this;
+  /**
+   * A fingertip traces a real word over and over, to show a new player how.
+   * Returns where it is now and the letters it has reached, which light up as
+   * they do under a real finger, or null when one of them is gone.
+   */
+  #guide(game, { ids, age }) {
+    const spots = ids.map((id) => game.find(id));
+    if (!spots.every(Boolean)) return null;
+    const points = spots.map(({ col, tile }) => ({ x: this.cellX(col), y: this.cellY(col, tile.y) }));
     const pace = 0.42;
-    const total = spots.length * pace + 0.9;
-    const t = (guide.age % total) / pace;
-    const at = clamp(t, 0, spots.length - 1);
-    const i = Math.min(Math.floor(at), spots.length - 2);
+    const total = points.length * pace + 0.9;
+    const t = (age % total) / pace;
+    const left = total / pace - t;
+    const at = clamp(t, 0, points.length - 1);
+    const i = Math.min(Math.floor(at), points.length - 2);
     const f = at - i;
     const ease = f * f * (3 - 2 * f);
-    const x = lerp(spots[i].x, spots[i + 1].x, ease);
-    const y = lerp(spots[i].y, spots[i + 1].y, ease);
-    const fade = clamp(Math.min(t * 3, (total / pace - t) * 1.2));
-    ctx.globalAlpha = fade * 0.75;
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = this.cell * 0.13;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(spots[0].x, spots[0].y);
-    for (let k = 1; k <= i; k++) ctx.lineTo(spots[k].x, spots[k].y);
-    ctx.lineTo(x, y);
-    ctx.stroke();
+    const path = left < 0.8 ? [] : ids.slice(0, Math.floor(at + 0.4) + 1); // it lets go before it fades
+    if (path.length > this.guided) this.picks.set(path.at(-1), 0);
+    this.guided = path.length;
+    return {
+      x: lerp(points[i].x, points[i + 1].x, ease),
+      y: lerp(points[i].y, points[i + 1].y, ease),
+      fade: clamp(Math.min(t * 3, left * 1.2)),
+      path,
+      isWord: path.length === ids.length,
+    };
+  }
+
+  #fingertip({ x, y, fade }) {
+    const { ctx } = this;
     ctx.globalAlpha = fade;
     ctx.fillStyle = 'rgba(255,255,255,.95)';
     ctx.strokeStyle = 'rgba(74,42,10,.55)';

@@ -13,6 +13,9 @@ so a push to `main` is a release.
   Longer words earn powers.
 - A map of levels like Candy Crush. Each level has a goal and a random mixture of
   perks, good and bad. Doing a challenge blows up most of the hive.
+- It must be plain how to earn each of the three stars: before, during and after
+  a level.
+- Play on the main menu shows the map at the player's level, and opens nothing.
 - Lively menus: things should bounce, pop and shine.
 - Keep help text to a sentence or two.
 

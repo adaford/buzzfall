@@ -308,6 +308,9 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #ask.on #stars { display: none; }
 #stars .on { color: #ffd34d; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .5)); }
 #stars .new { animation: pop .6s; }
+/* No perks to show, as on the first level: then the stars get the room. */
+#ask-perks:empty { display: none; }
+#ask-perks:empty ~ #stars { flex: 1; grid-auto-flow: column; justify-content: center; gap: 8px; font-size: 30px; }
 
 #coach {
   position: absolute;
@@ -508,8 +511,12 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .perks li.spin > div:last-child, .perks li.spin.new::after { opacity: 0; }
 .perks li > div:last-child { transition: opacity .2s; }
 
-.three { display: flex; justify-content: center; align-items: flex-end; gap: 6px; height: 50px; font-size: 42px; }
-.three span:nth-child(2) { font-size: 1.24em; margin-bottom: 4px; }
+/* The three stars, and under each what it is for, in the colours of the row at the top of the board. */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 96px)); justify-content: center; align-items: end; font-size: 42px; }
+.three > div { display: grid; justify-items: center; gap: 6px; }
+.three > :nth-child(2) span { font-size: 1.24em; margin-bottom: 3px; }
+.three small { padding: 2px 8px 3px; border-radius: 10px; background: linear-gradient(#a45cf0, #6326b8); color: #fff; font-weight: 700; font-size: 13px; line-height: 1.1; white-space: nowrap; }
+.three > :first-child small { background: linear-gradient(#9a5c26, #6b3b0c); }
 .star { display: block; width: 1em; height: 1em; overflow: visible; stroke-linejoin: round; stroke-linecap: round; }
 .star .edge { fill: #cdb07c; stroke: #cdb07c; stroke-width: 3.6; }
 .star .edge-low { fill: #b8975e; stroke: #b8975e; stroke-width: 3.6; }
@@ -521,8 +528,20 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .on .star .face { fill: #ffd23a; stroke: #ffd23a; }
 .on .star .low { fill: #ffb01c; }
 .on .star .shine { opacity: .95; }
-.three.large { font-size: 72px; height: 96px; gap: 9px; margin-top: 4px; }
+.three.large { font-size: 70px; margin-top: 4px; }
 .three.large span { position: relative; }
+/* Looks like the challenge on the board, so that it is known when it comes. */
+#card-how {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px 8px 8px;
+  border-radius: 18px;
+  border: 2.5px solid #ffd34d;
+  background: linear-gradient(#a45cf0, #6326b8);
+  box-shadow: 0 0 0 2px #3c1278;
+  color: #fff; font-size: 15px; line-height: 1.15; text-align: left;
+}
+#card-how span { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 4px solid #ffd34d; font-size: 25px; color: #ffe169; }
+#card-how b { display: block; font-weight: 700; font-size: 18px; }
 .slam { animation: slam .5s cubic-bezier(.3, 1.4, .5, 1) both; }
 @keyframes slam { from { transform: scale(3.2) rotate(-50deg); opacity: 0; } 60% { opacity: 1; } }
 
@@ -592,12 +611,22 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #book .card { max-height: 100%; }
 #book-text { min-height: 72px; flex-direction: column; gap: 3px; font-size: 21px; }
 #book-text small { font-weight: 500; font-size: 16px; }
-#book-badges { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; overflow-y: auto; min-height: 0; padding: 4px 2px; touch-action: pan-y; overscroll-behavior: contain; }
-#book-badges button { aspect-ratio: 1; border-radius: 14px; }
-#book-badges button.on { background: #ffd34d; box-shadow: 0 0 0 3px #ffd34d; }
-#book-badges .unknown { opacity: .3; filter: grayscale(1); }
+#book-badges {
+  --more: linear-gradient(#000 calc(100% - 30px), transparent); /* it goes on below */
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px;
+  overflow-y: auto; min-height: 0; padding: 9px 8px 26px;
+  touch-action: pan-y; overscroll-behavior: contain;
+  -webkit-mask-image: var(--more); mask-image: var(--more);
+}
+#book-badges button { position: relative; aspect-ratio: 1; border-radius: 14px; }
+#book-badges button.on { background: #ffd34d; box-shadow: 0 0 0 3px #ffd34d; animation: found .4s; }
+@keyframes found { 30% { transform: scale(1.12) rotate(-6deg); } 65% { transform: scale(.95) rotate(4deg); } }
+/* A perk not met yet keeps its colour but shows a question mark. */
+#book-badges .unknown { opacity: .5; }
+#book-badges .unknown.on { opacity: 1; }
 #book-badges .unknown svg * { visibility: hidden; }
 #book-badges .unknown svg > path { visibility: visible; }
+#book-badges .unknown::after { content: '?'; position: absolute; inset: 0 0 2px; display: grid; place-items: center; font-weight: 700; font-size: 24px; color: #fff; text-shadow: 0 1.5px 2px rgba(0, 0, 0, .45); }
 
 #turn { display: none; }
 @media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
@@ -623,11 +652,13 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 }
 /* Short phones, or Safari with its toolbars showing. */
 @media (max-height: 640px) {
-  .card { gap: 8px; padding: 44px 16px 17px; }
+  .card { gap: 7px; padding: 40px 16px 16px; }
   .big { min-height: 58px; font-size: 24px; }
-  .perks { gap: 6px; }
-  .perks li { min-height: 52px; }
-  .three.large { font-size: 58px; height: 78px; }
+  .perks { gap: 5px; }
+  .perks li { min-height: 52px; padding-top: 1px; padding-bottom: 1px; }
+  .three { font-size: 32px; }
+  .three > div { gap: 3px; }
+  .three.large { font-size: 58px; }
   .final b { font-size: 42px; }
   #paused .card { gap: 7px; padding-top: 38px; }
   #paused .perks { gap: 4px; }
@@ -642,6 +673,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 @media (max-height: 540px), (max-width: 340px) {
   .screen { padding: calc(var(--top) + 26px) 12px calc(var(--bottom) + 16px); }
   .ribbon { font-size: 22px; height: 44px; top: -17px; }
+  .three small { padding: 1px 6px 2px; font-size: 12px; }
   .card { padding: 38px 13px 14px; gap: 7px; }
   .goal { font-size: 19px; } .goal .icon { font-size: 32px; }
   .perks li { grid-template-columns: 42px 1fr; min-height: 47px; gap: 8px; }
@@ -662,6 +694,6 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   #install { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cloud, #bubble.no, #play, .big::after, #coach, #boom .icon, .card, .slam, #alarm.on, #ask.urgent, #goal.urgent { animation: none !important; }
+  .cloud, #bubble.no, #play, .big::after, #coach, #boom .icon, .card, .slam, #alarm.on, #ask.urgent, #goal.urgent, #book-badges .on { animation: none !important; }
   #alarm.on { opacity: .5; }
 }

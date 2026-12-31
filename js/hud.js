@@ -29,7 +29,6 @@ function put(id, html) {
 export function setUp(effects) {
   fx = effects;
   $('pause').innerHTML = icon('pause');
-  $('ask-icon').innerHTML = icon('boom');
 }
 
 /** Show a game that starts or goes on. */
@@ -93,11 +92,12 @@ export function tick(dt) {
   if (!s.ask) return;
   let ring = s.ask.left / s.ask.time;
   if (s.ask.kind === 'quick') {
-    // It counts the words, and the ring shows how long the first still counts.
+    // It counts the words, and the ring shows how long the first still counts,
+    // or the time that is left for it all if that is less.
     const { n, seconds, text } = s.ask;
     const times = quickWords(s.ask, s);
     sayAsk(times.length ? `${n - times.length} more, quick!` : text);
-    if (times.length) ring = (times[0] + seconds - s.time) / seconds;
+    if (times.length) ring = Math.min(times[0] + seconds - s.time, s.ask.left) / seconds;
   }
   const left = Math.ceil(ring * 50) * 2;
   if (written.get('ring') === left) return;
@@ -137,8 +137,10 @@ function sayAsk(text) {
 }
 
 export function ask({ text }) {
+  const { s } = game;
   written.delete('ring');
   sayAsk(text);
+  put('ask-icon', icon(s.stage && s.stars < 2 ? 'star' : 'boom')); // what it is good for
   $('ask').classList.remove('urgent');
   $('ask').classList.add('on');
   again($('ask'), 'in');
