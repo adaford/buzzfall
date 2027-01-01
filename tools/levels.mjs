@@ -11,8 +11,8 @@
 // sets the amount, and how often they win at different paces, which sets the
 // pace. What they could have done on the way sets the challenges: most winners
 // should manage the first, and few the second, but neither should come to those
-// who never look for it. Levels that turn out too much like their neighbours are
-// then made again.
+// who never look for it. Nor should it be enough to trace what the bees point
+// out. Levels that turn out too much like their neighbours are then made again.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -41,27 +41,27 @@ const FIRST = [
   'words | turns | has b, length 7',
   'score | fast delivery | power bomb, clear',
   'words | rows storm | gold, points',
-  'score | five hints | twice e, length 6',
+  'score | five leak | twice e, chunk sh',
   'words | upside friendly | ends d, same',
   'spell honey sunny daisy nectar meadow | dry ings | chunk ing, without e 6',
   'long 5+ | goo delivery | topic food, score',
 ];
 
 /** The other perks turn up in this order, one every one or two levels. */
-const LATER = `rocks twins queen windy freeze sunset plural mystery tidy flood streak shuffle doubleblast
+const LATER = `rocks twins queen windy freeze sunset plural mystery hints tidy flood streak shuffle doubleblast
   patient fickle must second crowded waves tumbled nopower noends vowelblast missing low messy norepeat ticking odd
   thief moon snowball narrow carousel tricky even different flicker strict short rising backwards`.split(/\s+/);
 const firstLevelOf = (i) => 16 + Math.round(i * 1.4);
 
-/** To collect. Later levels have the longer ones. */
-const WORDS = `bees hive wing buzz tree leaf seed rose lily iris moss fern plum pear nest song
+/** To collect. Later levels have the longer ones. None has a Z or a Q, as people would wait for those. */
+const WORDS = `bees hive wing tree leaf seed rose lily iris moss fern plum pear nest song
   sunny daisy petal swarm tulip bloom honey clover pollen nectar flower garden summer meadow orchard blossom
-  picnic spring breeze butter candy sugar syrup treat berry cherry peach lemon melon apple maple acorn branch
-  stinger bumble wings stripe buzzing beetle robin finch sparrow cricket spider rabbit turtle salad
+  picnic spring butter candy sugar syrup treat berry cherry peach lemon melon apple maple acorn branch
+  stinger bumble wings stripe beetle robin finch sparrow cricket spider rabbit turtle salad
   carrot tomato potato pumpkin pancake popcorn muffin cookie biscuit sunset rainbow thunder lantern
   blanket holiday morning evening weather shower puddle umbrella sunlight sunshine sunburn
   sunflower honeycomb butterfly ladybug lavender dragonfly caterpillar grasshopper hummingbird
-  raspberry blueberry strawberry blackberry marmalade cinnamon buttercup dandelion mushroom squirrel
+  raspberry blueberry strawberry blackberry marmalade cinnamon buttercup dandelion mushroom
   lemonade barbecue campfire fireworks wildflower bumblebee honeydew beekeeper playground waterfall`.split(/\s+/);
 const suits = (word, n) => word.length >= (n < 40 ? 4 : n < 80 ? 5 : 6) && word.length <= (n < 30 ? 6 : n < 60 ? 8 : 9);
 
@@ -100,6 +100,8 @@ const chanceOf = (n) => between(n, n <= 20 ? [[1, 0.98], [5, 0.95], [10, 0.86], 
 const doersOf = (n) => [between(n, [[1, 0.85], [20, 0.65]]), between(n, [[1, 0.55], [20, 0.3]])];
 /** The most that may do one without a look at it. */
 const luckyOf = (n) => between(n, [[3, 0.95], [15, 0.7]]);
+/** The share of games that may be won by tracing the hints only. At first that is fine, and with Your Move they cost nothing. */
+const ledOf = (n, perks) => (perks.includes('turns') ? 1 : between(n, [[5, 1], [15, 0.5]]));
 
 const idOf = (perk) => perk.split(':')[0];
 const kindOf = (id) => PERKS[id].kind;
@@ -374,11 +376,16 @@ function candidates(n, { goal, perks }, topics) {
     .map(({ text }) => text);
 }
 
-/** Are these two much the same thing to do? A word of seven letters, for instance, also makes a Queen, and may well have no E. */
+/**
+ * Are these two much the same thing to do? A word of seven letters, for instance,
+ * also makes a Queen, and may well have no E. And what reads the same backwards
+ * begins and ends with the same letter.
+ */
 function isSameTask(one, other, rules) {
   const [a, b] = [one, other].map(parseChallenge);
   const size = ({ kind, n, power }) => (power ? lettersFor(power, rules) : ['length', 'without'].includes(kind) ? n : NaN);
-  return a.kind === b.kind || (a.letter && a.letter === b.letter) || Math.abs(size(a) - size(b)) <= 1;
+  const isMirrored = [a, b].every(({ kind }) => ['same', 'mirror'].includes(kind));
+  return a.kind === b.kind || isMirrored || (a.letter && a.letter === b.letter) || Math.abs(size(a) - size(b)) <= 1;
 }
 
 /**
@@ -409,7 +416,7 @@ function opportunities(n, recipe, pace, sun, texts) {
     if (kind === 'points' || kind === 'clear') {
       // Any amount goes, so try a few sizes of word.
       const of = ({ points, gone }) => (kind === 'points' ? points : gone.length);
-      const sizes = kind === 'points' ? [100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200] : [10, 12, 15, 18, 20, 25, 30];
+      const sizes = kind === 'points' ? [100, 150, 200, 250, 300, 400, 500, 600, 800, 1000, 1200] : [10, 12, 15, 18, 20, 25, 30, 35, 40];
       return sizes.map((size) => {
         const free = games.map(({ turns }) => turns.filter((turn) => of(turn.play) >= size).length);
         return { text: `${kind} ${size}`, done: free.map((times) => times * 1.3), free };
@@ -453,18 +460,27 @@ function amountFor({ done, free, step = 1, most = 6 }, share) {
 
 const isMany = (ask) => Boolean(ask) && !ask.step && ask.need > 4;
 
+/** Words of this size, or worth this much. */
+const sizeOf = (text) => (['clear', 'points'].includes(kindOfAsk(text)) ? Number(text.split(' ')[1]) : NaN);
+
 /**
  * Somebody who picks challenges for a level, a new one every time. `asks` are the
  * ones that a level made by hand wants, where only the amounts are open. `kinds`
- * are on the levels next to it, and `topics` are free around here.
+ * are on the levels next to it, and `topics` are free around here. It has `had`
+ * some already, which do not come again.
  */
-function chooser(n, recipe, pace, { asks, kinds, topics }) {
+function chooser(n, recipe, pace, { asks, kinds, topics, had = [] }) {
   const random = randomFrom(n * 977 + 3);
   const rules = rulesFor(recipe.perks);
   const found = opportunities(n, recipe, pace, 999, asks ?? candidates(n, recipe, topics));
-  const used = new Set();
-  return (i, other) => {
+  const used = new Set(had);
+  /** Challenge i, to go with the `other` one. `out` is the one that it replaces, and why: { text, isEasy, isHard }. */
+  return (i, other, out) => {
     const share = doersOf(n)[i];
+    if (out && out.isEasy !== out.isHard) { // nor do the sizes that would be further off still
+      const isWorse = (text) => (out.isEasy ? sizeOf(text) <= sizeOf(out.text) : sizeOf(text) >= sizeOf(out.text));
+      found.filter(({ text }) => kindOfAsk(text) === kindOfAsk(out.text) && isWorse(text)).forEach(({ text }) => used.add(text));
+    }
     const pool = found.filter(({ text }) => !used.has(text))
       .filter(({ text }) => (asks ? text === asks[i] || text.startsWith(`${asks[i]} `) : !other || !isSameTask(text, other.text, rules)))
       .map((one) => ({ ...one, most: Math.min(MOST[kindOfAsk(one.text)] ?? 6, !asks && i && isMany(other) ? 4 : 6) })) // six of both is a lot
@@ -498,13 +514,18 @@ function settle(n, recipe, pace, asks, choose, [least, most]) {
   const doers = doersOf(n);
   const wanted = surviving(n, recipe);
   let games = []; // with this goal, and the next with each challenge as it is
-  let tries = [];
   let looked = asks.map(() => []);
   let idle = asks.map(() => []);
+  // The pace that it comes with was not chosen for nothing, so a few unlucky games cannot throw it far off.
+  let tries = people(n).map((person) => ({ x: scale.toX(pace), person, won: wanted, counts: 6 }));
+  const took = new Map(); // how long it was with each amount of the goal
+  const seen = asks.map(() => []); // the challenges so far, and how far off each was
   let [sun, resized, swaps] = [0, 0, 0];
   const isWin = ({ won, time }) => won && (!sun || time <= sun);
   const timeOf = (list) => median(list.filter(isWin).map(({ time }) => time)) ?? NaN;
   const starOf = (list, i) => shareOf(list.filter(isWin), ({ stars, score }) => (asks[i].text === 'score' ? score >= asks[i].need : stars[i + 1]));
+  /** How often it came to people who never looked for it. Points always do, to those who play well. */
+  const luckOf = (list, i) => (asks[i].text === 'score' ? 0 : starOf(list, i));
   /** As many points as the right share of these winners have. */
   const pointsFor = (winners, i) => ({ ...asks[i], need: amountFor({ done: winners.map(({ score }) => score), free: [], step: 250 }, doers[i]).need });
   const playAll = (count, from, how) => gamesOf(n, line({ ...recipe, asks: asks.map(write) }, pace, 999), count, { from, ...how });
@@ -520,6 +541,7 @@ function settle(n, recipe, pace, asks, choose, [least, most]) {
   };
 
   for (let round = 0; round < 12; round++) {
+    const isLast = round === 11; // nothing new any more, as nobody would try it
     const now = playAll(6, 300 + round * 30);
     const lazy = playAll(3, 1300 + round * 30, { chase: 0 });
     games.push(...now);
@@ -533,9 +555,12 @@ function settle(n, recipe, pace, asks, choose, [least, most]) {
     if (step > 0.02) pace = next;
 
     const long = timeOf(games) / lengthOf(n);
-    if (games.filter(isWin).length >= 10 && Math.abs(long - 1) > 0.1 && resized < 5) {
+    if (!isLast && games.filter(isWin).length >= 10 && Math.abs(long - 1) > 0.1 && resized < 5) {
       const goal = scaled(recipe, Math.min(1.4, Math.max(0.7, 1 / long)));
-      if (goal && goal !== recipe.goal) {
+      const off = (share) => Math.abs(Math.log(share));
+      took.set(recipe.goal, long);
+      const wasWorse = took.has(goal) && off(took.get(goal)) >= off(long); // or it would go to and fro for ever
+      if (goal && goal !== recipe.goal && !wasWorse) {
         recipe = { ...recipe, goal };
         resized++;
         games = [];
@@ -545,45 +570,68 @@ function settle(n, recipe, pace, asks, choose, [least, most]) {
     }
     if (step > 0.08) { isDone = false; games = []; }
 
-    asks = asks.map((ask, i) => {
+    /** What to ask for instead of challenge i, if anything. */
+    const better = (i) => {
+      const [ask, other] = [asks[i], asks[1 - i]];
       const winners = looked[i].filter(isWin);
-      if (winners.length < 10) return ask;
+      if (winners.length < 24) isDone = false; // too few to be sure
+      if (winners.length < 10 || ask.isKept) return null;
+      const room = winners.length < 24 ? 0.25 : 0.15; // of so few, chance alone moves the share by more than a tenth
       const share = starOf(looked[i], i) + hurrying(ask.text);
+      const lucky = idle[i].filter(isWin).length >= 8 ? luckOf(idle[i], i) : 0;
       const own = people(n).map((person) => winners.filter((game) => game.person === person)).filter((list) => list.length >= 12);
       const isRare = !hurrying(ask.text) && ask.text !== 'score' && own.some((list) => starOf(list, i) < 0.06); // for some sort of people
-      const isEasy = share > doers[i] + 0.15 || (ask.text !== 'score' && idle[i].filter(isWin).length >= 8 && starOf(idle[i], i) > luckyOf(n));
-      const isHard = share < doers[i] - 0.15 || isRare;
-      if (winners.length < 24) isDone = false; // too few to be sure
-      if (!isEasy && !isHard) return ask;
-      if (ask.text === 'score') return pointsFor(winners, i);
+      const isEasy = share > doers[i] + room || lucky > luckyOf(n);
+      const isHard = share < doers[i] - room || isRare;
+      const off = Math.abs(share - doers[i]) + Math.max(0, lucky - luckyOf(n));
+      seen[i].push({ ask, off });
+      if (!isEasy && !isHard) return null;
+      if (ask.text === 'score') return isLast ? null : pointsFor(winners, i);
       const by = (ask.step ?? 1) * Math.max(1, Math.round(ask.need / (ask.step ?? 1) / 8));
       const need = ask.need + (isEasy ? by : -by);
       const tried = [...(ask.tried ?? []), ask.need];
-      let other = null;
-      if (isEasy !== isHard && need > 0 && need <= (ask.step ? Infinity : ask.most ?? 6) && !tried.includes(need)) other = { ...ask, need, tried };
-      else if (swaps < 6) { other = choose(i, asks[1 - i]); swaps++; }
-      if (!other) return ask;
+      if (!isLast && isEasy !== isHard && need > 0 && need <= (ask.step ? Infinity : ask.most ?? 6) && !tried.includes(need)) return { ...ask, need, tried };
+      const fresh = !isLast && swaps++ < 6 ? choose(i, other, { text: ask.text, isEasy, isHard }) : null;
+      if (fresh) return fresh;
+      // Nothing left to try: back to the nearest one there was.
+      const [nearer] = seen[i].filter((one) => !isSameTask(one.ask.text, other.text, rulesFor(recipe.perks))).sort((a, b) => a.off - b.off);
+      return nearer?.off < off - 0.05 ? { ...nearer.ask, isKept: true } : null;
+    };
+    for (const i of [0, 1]) { // one after the other, as they have to go together
+      const ask = better(i);
+      if (!ask) continue;
+      asks = asks.with(i, ask);
+      if (ask.text === 'score') continue;
       isDone = false;
       [looked[i], idle[i]] = [[], []];
-      return other;
-    });
+    }
     if (isDone) break;
   }
 
-  games = playAll(12, 2300);
-  const lazy = playAll(6, 2400, { chase: 0 });
-  setSun();
+  let lazy = [];
+  const playLast = (from) => {
+    games = playAll(12, from);
+    lazy = playAll(6, from + 100, { chase: 0 });
+    setSun();
+  };
+  playLast(2300);
+  if (Math.abs(shareOf(games) - wanted) > 0.1) { // a last small step
+    pace = paceFrom(games);
+    playLast(2600);
+  }
   if (games.some(isWin)) asks = asks.map((ask, i) => (ask.text === 'score' ? pointsFor(games.filter(isWin), i) : ask));
-  if (Math.abs(shareOf(games) - wanted) > 0.1) pace = paceFrom(games); // a last small step
   return {
     recipe, pace, sun, asks, games, time: timeOf(games), won: shareOf(games, isWin),
-    shares: asks.map(({ text }, i) => starOf(games, i) + hurrying(text)), lucky: asks.map((_, i) => starOf(lazy, i)),
+    shares: asks.map(({ text }, i) => Math.min(1, starOf(games, i) + hurrying(text))), lucky: asks.map((_, i) => luckOf(lazy, i)),
   };
 }
 
 // ------------------------------------------------------------ one level
 
 const STAND_INS = ['length 6 2', 'ends t 4']; // until the real challenges are known
+
+/** How often somebody wins who only traces what the bees point out. */
+const ledShare = (n, stage) => shareOf(times(10, (i) => winsItself(stage, i + 1, { hints: true })), Boolean);
 
 /** How a level came out, as a line, and how far off it is. */
 function judge(n, { recipe, pace, sun, asks, games, time, won, shares, lucky }, isByHand = false) {
@@ -593,9 +641,9 @@ function judge(n, { recipe, pace, sun, asks, games, time, won, shares, lucky }, 
   const shuffles = sum(games.map((game) => game.shuffles)) / games.length;
   const alone = times(12, (i) => winsItself(parseLevel(text, n), i + 1)).filter(Boolean).length;
   const over = (off, most) => Math.max(0, off - most);
-  const bad = alone + over(shuffles, 1.2) + 6 * over(Math.abs(won - chanceOf(n)), 0.1) + 3 * over(Math.abs(Math.log(time / lengthOf(n))), 0.25)
+  const bad = alone + 4 * over(ledShare(n, parseLevel(text, n)), ledOf(n, recipe.perks)) + over(shuffles, 1.2) + 6 * over(Math.abs(won - chanceOf(n)), 0.1) + 3 * over(Math.abs(Math.log(time / lengthOf(n))), 0.25)
     + sum(shares.map((share, i) => 3 * over(Math.abs(share - doersOf(n)[i]), 0.2))) + sum(lucky.map((share) => 4 * over(share, luckyOf(n))));
-  return { n, text, bad: won ? bad : 99, won, time, shuffles, shares, lucky }; // without a winner nothing can be said
+  return { n, text, bad: won && !Number.isNaN(bad) ? bad : 99, won, time, shuffles, shares, lucky }; // without a winner nothing can be said
 }
 
 /** Put a level right that is there already, and leave as it is what is fine. */
@@ -606,7 +654,7 @@ function mend(n, text, { usual, kinds, topics, near }) {
   const pace = Number(text.split('|')[2]);
   let choose = null;
   const another = (...which) => {
-    choose ??= chooser(n, recipe, pace, { kinds, topics });
+    choose ??= chooser(n, recipe, pace, { kinds, topics, had: texts.map((one) => read(one).text) });
     return choose(...which);
   };
   const asks = texts.map(read);
@@ -659,9 +707,10 @@ function work({ n, games, text, choices, ...around }) {
 const percent = (x) => `${Math.round(x * 100)}%`.padStart(4);
 
 /** What is not as it should be with a level that came out like this. */
-function faultsOf(n, { won, time, shares, lucky }) {
+function faultsOf(n, { won, time, shares, lucky, led }) {
   const long = time / lengthOf(n);
   return [
+    led > ledOf(n, levelAt(n).perks) + 0.1 && `${percent(led).trim()} win with the hints alone`,
     Math.abs(won - chanceOf(n)) > 0.12 && `${percent(won).trim()} win, not ${percent(chanceOf(n)).trim()}`,
     (long < 0.7 || long > 1.35) && `takes ${Math.round(time)} s, not ${Math.round(lengthOf(n))} s`,
     ...shares.map((share, i) => Math.abs(share - doersOf(n)[i]) > 0.25 && `star ${i + 2} for ${percent(share).trim()}`),
@@ -682,8 +731,11 @@ function report(n, games) {
     lazy.push(...times(Math.ceil(games / 2), (i) => play(levelAt(n), person, 5000 + i, { most: 900, chase: 0 })));
   }
   const starsOf = (list) => [1, 2].map((i) => shareOf(list.filter(isWon), ({ stars }) => stars[i]));
-  const shares = starsOf(all).map((share, i) => share + hurrying(levelAt(n).asks[i].kind));
-  return { n, row, faults: faultsOf(n, { won: shareOf(all), time: median(all.filter(isWon).map(({ time }) => time)), shares, lucky: starsOf(lazy) }) };
+  const kinds = levelAt(n).asks.map(({ kind }) => kind);
+  const shares = starsOf(all).map((share, i) => Math.min(1, share + hurrying(kinds[i])));
+  const lucky = starsOf(lazy).map((share, i) => (kinds[i] === 'score' ? 0 : share)); // points come to all who play well
+  const time = median(all.filter(isWon).map((game) => game.time));
+  return { n, row, faults: faultsOf(n, { won: shareOf(all), time, shares, lucky, led: ledShare(n, levelAt(n)) }) };
 }
 
 /** What two levels should not have in common: [type of goal, ...ids of perks]. */
@@ -800,12 +852,24 @@ function mixturesOf(n, made, drafts) {
   });
 }
 
-const source = readFileSync(FILE, 'utf8');
+const LIST = /(const LEVELS = `\n)([^`]*)/;
+const linesIn = (source) => source.match(LIST)[2].trim().split('\n');
+/** Put these levels into js/levels.js. When they are not all of them, the others stay as they are. */
+function save(made) {
+  const source = readFileSync(FILE, 'utf8'); // as it is now, as making them may have taken half an hour
+  const lines = made.length === COUNT ? [] : linesIn(source);
+  made.forEach(({ n, text }) => { lines[n - 1] = text.trim(); });
+  writeFileSync(FILE, source.replace(LIST, (_, start) => `${start}${lines.join('\n')}\n`));
+}
+
 const [, , command, ...rest] = process.argv;
+/** Numbers of levels, each once. */
+const only = [...new Set((command === 'write' ? rest : [command, ...rest]).filter(Boolean).map(Number))];
+const isCount = (n) => Number.isInteger(n) && n > 0;
 
 if (!isMainThread) {
   parentPort.on('message', (job) => parentPort.postMessage(work(job)));
-} else if (command === 'check') {
+} else if (command === 'check' && rest.length < 2 && isCount(Number(rest[0] ?? 20))) {
   const games = Number(rest[0] ?? 20);
   for (const { n, row, faults } of await share(times(LEVEL_COUNT, (i) => ({ n: i + 1, games })))) {
     const { goal, asks, perks, pace, perWord, hard } = levelAt(n);
@@ -813,23 +877,21 @@ if (!isMainThread) {
       + Object.entries(row).map(([person, { won, time, stars }]) => ` ${person} ${percent(won)} ${String(Math.round(time)).padStart(3)}s ${stars.map(percent).join('')}`).join(' |')
       + (faults.length ? `  <- ${faults.join(', ')}` : ''));
   }
-} else if (command === 'draft') {
+} else if (command === 'draft' && !rest.length) {
   draft().forEach(([{ goal, perks }], i) => console.log(`${String(i + 1).padStart(3)}${isHard(i + 1) ? '!' : ' '} ${goal.padEnd(16)} ${perks.join(' ')}`));
+} else if ((command === 'write' && !only.length) || !only.every((n) => isCount(n) && n <= COUNT)) {
+  console.error(`What is "${process.argv.slice(2).join(' ')}"? The commands are at the top of tools/levels.mjs.`);
+  process.exitCode = 1;
 } else {
-  const only = [command, ...rest].filter((word) => word && word !== 'write').map(Number);
-  if (!only.every((n) => n >= 1 && n <= COUNT && Number.isInteger(n))) {
-    console.error(`What is "${process.argv.slice(2).join(' ')}"? The commands are at the top of tools/levels.mjs.`);
-    process.exit(1);
-  }
   const drafts = draft();
-  let made = source.match(/const LEVELS = `\n([^`]*)/)[1].trim().split('\n').map((text, i) => ({ n: i + 1, text }));
+  let made = linesIn(readFileSync(FILE, 'utf8')).map((text, i) => ({ n: i + 1, text }));
   if (only.length) {
     made = await make(only.map((n) => ({
       n, text: n > FIRST.length ? made[n - 1].text : '', choices: [...mixturesOf(n, made, drafts), ...(n > FIRST.length ? drafts[n - 1].filter((choice) => !isLikeOthers(n, choice, made, -3, 3)) : [])],
     })), made);
   } else made = await lookAgain(await make(drafts.map((choices, i) => ({ n: i + 1, choices })), []), drafts);
 
-  if (!only.length || command === 'write') {
-    writeFileSync(FILE, source.replace(/(const LEVELS = `\n)[^`]*/, (_, start) => `${start}${made.map(({ text }) => text.trim()).join('\n')}\n`));
-  }
+  const mine = made.filter(({ n }) => !only.length || only.includes(n));
+  if (!only.length && mine.length !== COUNT) throw new Error(`Only ${mine.length} levels came out, so nothing is written.`);
+  if (!only.length || command === 'write') save(mine);
 }

@@ -34,6 +34,15 @@ const SLOWER = {
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
 
+/** Chance, but the same again with the same seed. */
+function randomFrom(seed) {
+  let state = (seed * 7919 + 13) >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
 /** The chance to see at least one of these words when looking for just them. */
 export const chanceToSee = (words, person) => 1 - words.reduce((miss, word) => (
   miss * (1 - Math.min(0.9, PEOPLE[person].spots[Math.min(word.length, 8) - 3] * (word.length > 4 ? 1.5 : 1)))
@@ -46,11 +55,7 @@ export const chanceToSee = (words, person) => 1 - words.reduce((miss, word) => (
  */
 export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE[person].chase } = {}) {
   const { think, spells, spots, keen, aim } = PEOPLE[person];
-  let state = (seed * 7919 + 13) >>> 0;
-  const random = () => {
-    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-    return state / 2 ** 32;
-  };
+  const random = randomFrom(seed);
   const pick = (list, weigh) => {
     const weights = list.map(weigh);
     let roll = random() * total(weights);
@@ -162,14 +167,27 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
   return { ...seen, person, won: s.won, time: s.time, words: s.words, stars: game.stars, asks: s.asks, score: s.score };
 }
 
-/** A game that nobody touches. Returns whether it was won all the same. */
-export function winsItself(stage, seed, { most = 600 } = {}) {
+/**
+ * A game of somebody who never looks for a word. Nobody touches it at all or, with
+ * `hints`, they only trace what the bees point out. Returns whether it was won all
+ * the same.
+ */
+export function winsItself(stage, seed, { most = 600, hints = false } = {}) {
   const game = Game.create(lexicon, { seed: seed * 31 + 5, stage });
-  while (!game.s.over && game.s.time < most) {
+  const { s, rules } = game;
+  const random = randomFrom(seed);
+  let since = 0; // when the last word was made
+  while (!s.over && s.time < most) {
     game.update(1 / 12);
     game.events.length = 0;
+    const wait = (s.full ? Math.min(5, rules.hintAfter) : rules.hintAfter) + 2.5; // to see it, and to drag
+    if (!hints || s.over || s.dark || s.time - since < wait) continue;
+    const path = game.hint(random);
+    if (!path) continue;
+    game.submit(path);
+    since = s.time;
   }
-  return game.s.won;
+  return s.won;
 }
 
 export function median(values, share = 0.5) {
