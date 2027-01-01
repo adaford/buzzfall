@@ -32,13 +32,18 @@ const isObject = (value) => Boolean(value) && typeof value === 'object' && !Arra
 /** best and games are of the endless game. taught: what has been explained. */
 const DEFAULTS = { sound: true, best: 0, games: 0, taught: [] };
 
-const saved = read(RECORD);
-export const record = { ...DEFAULTS, ...(isObject(saved) ? saved : {}) };
-if (!Number.isFinite(record.best)) record.best = 0;
-if (!Array.isArray(record.taught)) record.taught = [];
+function readRecord() {
+  const saved = read(RECORD);
+  const all = { ...DEFAULTS, ...(isObject(saved) ? saved : {}) };
+  if (!Number.isFinite(all.best)) all.best = 0;
+  if (!Array.isArray(all.taught)) all.taught = [];
+  return all;
+}
+export const record = readRecord();
 
 export function remember(changes) {
   // The game may be open twice, and the other one may have saved since.
+  catchUp();
   const now = read(RECORD);
   const best = Math.max(record.best, now?.best || 0, changes.best || 0);
   Object.assign(record, isObject(now) ? now : {}, changes, { best });
@@ -53,8 +58,9 @@ export function remember(changes) {
  *         up. Levels finished before this was kept have 0 or nothing
  * seen    ids of the perks met so far
  * losses  { [level]: times in a row }
+ * since   when the player last reset all this, or 0
  */
-export const progress = { v: 1, stars: [], done: [], seen: [], losses: {} };
+export const progress = { v: 1, since: 0, stars: [], done: [], seen: [], losses: {} };
 
 const BITS = [1, 2, 4];
 const isWhole = (n) => Number.isInteger(n) && n > 0;
@@ -65,14 +71,19 @@ function readMap() {
   const stars = Array.isArray(map.stars) ? map.stars.map((n) => Math.min(3, Math.max(1, Math.round(n) || 1))) : [];
   const done = Array.isArray(map.done) ? map.done.map((n) => (isWhole(n) ? n & 7 : 0)) : [];
   const seen = Array.isArray(map.seen) ? map.seen.filter((id) => typeof id === 'string') : [];
-  return { stars, done, seen, losses: isObject(map.losses) ? map.losses : {} };
+  return { stars, done, seen, losses: isObject(map.losses) ? map.losses : {}, since: Number(map.since) || 0 };
 }
 Object.assign(progress, readMap());
 
 /** The game may be open twice: take in what the other window has stored since. */
 export function catchUp() {
   const now = readMap();
-  if (!now) return;
+  if (!now || now.since < progress.since) return;
+  if (now.since > progress.since) { // it was reset there, so what is here is no more
+    Object.assign(progress, now);
+    Object.assign(record, readRecord());
+    return;
+  }
   const join = (ours, theirs, how) => Array.from({ length: Math.max(ours.length, theirs.length) }, (_, i) => how(ours[i] ?? 0, theirs[i] ?? 0));
   progress.stars = join(progress.stars, now.stars, Math.max);
   progress.done = join(progress.done, now.done, (a, b) => a | b);
@@ -141,4 +152,19 @@ export const loadGame = (kind) => (kind in unsaved ? unsaved[kind] : read(GAMES[
 export function saveGame(kind, state) {
   if (write(GAMES[kind], state)) delete unsaved[kind];
   else unsaved[kind] = state;
+}
+
+// ------------------------------------------------------------ a fresh start
+
+/** Is there anything that a reset would take away? */
+export const hasPlayed = () => Boolean(progress.stars.length || progress.seen.length || record.taught.length
+  || record.games || record.best || Object.keys(GAMES).some((kind) => loadGame(kind)));
+
+/** Forget everything but the settings. There is no way back. */
+export function reset() {
+  Object.assign(record, DEFAULTS, { sound: record.sound });
+  write(RECORD, record);
+  Object.assign(progress, { since: Math.max(Date.now(), progress.since + 1), stars: [], done: [], seen: [], losses: {} });
+  write(MAP, progress);
+  for (const kind of Object.keys(GAMES)) saveGame(kind, null);
 }

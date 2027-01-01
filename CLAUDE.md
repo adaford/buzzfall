@@ -10,6 +10,7 @@ so a push to `main` is a release.
   "aa" that only work in Scrabble must not count.
 - iPhone first. Check changes at phone size, with touch.
 - Letters fall, you drag and let go to spell, and a full hive ends the game.
+- Letters rush in only when the hive is nearly empty (about 12 left), and only a few.
 - A longer word goes, all of it, and a letter near it becomes the special one. No
   letter of the word may stay behind.
 - A map of levels like Candy Crush. Each level has a goal and a random mixture of
@@ -42,7 +43,8 @@ so a push to `main` is a release.
 - `game.s` is the whole game as plain JSON and is saved as it is. Give a new
   field a value for older saves in `newer()` in `js/engine.js`. Raise `v` only
   when old games cannot be carried over: that throws them away.
-- `buzzfall.map` in the phone's storage holds the stars. Never lose those.
+- `buzzfall.map` in the phone's storage holds the stars. Never lose those: only
+  the player's own "Reset progress" on the main menu empties it.
 - The engine never touches the page, and the renderer never changes the game. The
   engine tells the page what happened through `game.events`, which `REACT` in
   `js/main.js` turns into pictures and sound.

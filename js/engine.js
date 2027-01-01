@@ -31,6 +31,9 @@ export const GIFTS = ['honey', 'bomb', 'bolt', 'queen'];
 /** What can sit in a cell besides a letter. */
 const THINGS = ['rock', 'goo', 'baby'];
 
+/** Seconds between the letters of a word as they go, one after another. */
+export const RIPPLE = 0.025;
+
 export const TUNING = {
   // Seconds between letters in the endless game, by level. After the table it
   // shrinks by `tail`, fast enough that nobody can keep up for ever.
@@ -42,11 +45,11 @@ export const TUNING = {
   // they slowly speed up, so that it cannot go on for ever.
   restless: 330,
   // Below this many letters, or with no word left to find, the bees hurry, so
-  // nobody has to wait or hunt in vain.
-  lowTiles: 24,
+  // nobody has to wait or hunt in vain. They stop as soon as there are as many.
+  lowTiles: 12,
   hurry: 0.38,
   // Nearly empty, usually after a queen: a whole swarm brings the next ones.
-  bareTiles: 14,
+  bareTiles: 7,
   swarm: 0.14,
   // Bees sent beyond the last free cell. The shortest word, "quit" with its Qu
   // tile, frees two cells, so any word made in time stops the countdown. With
@@ -576,15 +579,15 @@ export class Game {
   #reach({ spots, text }) {
     const { rules } = this;
     const chain = this.#chain();
-    spots.forEach((spot, i) => chain.take(spot, i * 0.035, 'word', 0.05));
-    if (rules.vowelBlast && 'aeiou'.includes(text[0])) chain.setOff('bomb', spots[0], 0.1);
-    if (rules.doubleBlast && /(.)\1/.test(text)) chain.setOff('bomb', spots[Math.floor(spots.length / 2)], 0.1);
-    if (rules.streak && this.#streak() % 3 === 0) chain.setOff('bolt', spots.at(-1), 0.15);
+    spots.forEach((spot, i) => chain.take(spot, i * RIPPLE, 'word', 0.04));
+    if (rules.vowelBlast && 'aeiou'.includes(text[0])) chain.setOff('bomb', spots[0], 0.08);
+    if (rules.doubleBlast && /(.)\1/.test(text)) chain.setOff('bomb', spots[Math.floor(spots.length / 2)], 0.08);
+    if (rules.streak && this.#streak() % 3 === 0) chain.setOff('bolt', spots.at(-1), 0.12);
     chain.run();
     for (const { col, row } of spots) {
       for (const beside of this.near(col, row)) {
         const { what } = beside.tile;
-        if (what === 'rock' || what === 'goo') chain.take(beside, 0.12, 'crack');
+        if (what === 'rock' || what === 'goo') chain.take(beside, 0.1, 'crack');
       }
     }
     return chain;
@@ -740,7 +743,7 @@ export class Game {
         if (power === 'honey') chain.honeys++;
         blasts.push({ power, col, row, delay });
       },
-      take: ({ tile, col, row }, delay, cause, wait = 0.08) => {
+      take: ({ tile, col, row }, delay, cause, wait = 0.06) => {
         if (!tile || gone.has(tile.id) || tile.what === 'baby') return;
         gone.set(tile.id, { col, row, tile, delay, cause });
         if (tile.power) chain.setOff(tile.power, { col, row }, delay + wait);
@@ -750,11 +753,11 @@ export class Game {
           const { power, col, row, delay } = blasts[done];
           const hit = (c, r, after) => chain.take({ tile: this.tileAt(c, r), col: c, row: r }, delay + after, power);
           if (power === 'bomb') {
-            for (const [c, r] of within(col, row, this.rules.bombReach)) hit(c, r, apart({ col, row }, { col: c, row: r }) * 0.05);
+            for (const [c, r] of within(col, row, this.rules.bombReach)) hit(c, r, apart({ col, row }, { col: c, row: r }) * 0.04);
           } else if (power === 'bolt') {
-            for (const cell of lines(col, row)) hit(cell.col, cell.row, cell.distance * 0.035);
+            for (const cell of lines(col, row)) hit(cell.col, cell.row, cell.distance * 0.028);
           } else if (power === 'queen') {
-            for (const { col: c, row: r } of this.tiles()) hit(c, r, apart({ col, row }, { col: c, row: r }) * 0.05);
+            for (const { col: c, row: r } of this.tiles()) hit(c, r, apart({ col, row }, { col: c, row: r }) * 0.04);
           }
         }
       },
@@ -767,9 +770,9 @@ export class Game {
     const left = this.tiles().filter(({ tile }) => !chain.gone.has(tile.id) && tile.what !== 'baby')
       .map((spot) => ({ ...spot, far: apart(spot, { col, row }) }))
       .sort((a, b) => a.far - b.far);
-    const start = 0.42;
+    const start = 0.34;
     for (const spot of left.slice(0, Math.max(12, Math.ceil(left.length * share)))) {
-      chain.take(spot, start + spot.far * 0.055, 'boom');
+      chain.take(spot, start + spot.far * 0.045, 'boom');
     }
     chain.run();
     return { col, row, delay: start };
@@ -783,7 +786,7 @@ export class Game {
       return column.filter((tile) => {
         const entry = gone.get(tile.id);
         if (entry) {
-          wait = Math.max(wait, entry.delay + 0.09);
+          wait = Math.max(wait, entry.delay + 0.06);
           return false;
         }
         if (wait) tile.hold = Math.max(tile.hold, wait);

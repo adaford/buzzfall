@@ -1,6 +1,7 @@
 // Draws the board, the bees and everything that flies, pops or flashes.
 // It only ever reads the game; nothing here changes the rules or the score.
 
+import { RIPPLE } from './engine.js';
 import { COLS, ROWS, dropHeight, lines } from './hex.js';
 import { joins } from './drag.js';
 import { SpriteSheet, STYLES, GLOW, FONT, hexPath, paintComb, paintWings } from './sprites.js';
@@ -9,7 +10,7 @@ import { WORLDS } from './worlds.js';
 const SQRT3 = Math.sqrt(3);
 export const LANE = 1.4; // room above the board for the bees, in cells
 const CARRY = 0.62; // size of a letter while a bee is carrying it
-export const SPARK = 0.42; // seconds for the power of a word to reach its letter
+export const SPARK = 0.36; // seconds for the power of a word to reach its letter
 const TAU = Math.PI * 2;
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -208,7 +209,7 @@ export class Renderer {
   }
 
   /** Words that rise and fade. They shrink if the screen is too narrow for them. */
-  float(text, x, y, { size = 26, color = '#fff', life = 1.05, rise = 46, delay = 0, edge = '#4a2505', big = false } = {}) {
+  float(text, x, y, { size = 26, color = '#fff', life = 0.95, rise = 46, delay = 0, edge = '#4a2505', big = false } = {}) {
     this.ctx.font = `700 ${size}px ${FONT}`;
     size *= Math.min(1, (this.width * 0.86) / this.ctx.measureText(text).width); // with room for the edge, and to spring
     this.floats.push({ text, x, y, size, color, edge, life, rise, age: -delay, big });
@@ -254,7 +255,7 @@ export class Renderer {
       this.later(blast.delay, () => this.#blast(blast, x, y));
     }
     // Its power flies to the letter nearby that gets it, or up to the bees.
-    if (play.power) this.sparks.push({ id: play.charged, power: play.power, ...end, age: -play.spots.length * 0.035, life: SPARK });
+    if (play.power) this.sparks.push({ id: play.charged, power: play.power, ...end, age: -play.spots.length * RIPPLE, life: SPARK });
     for (const spot of play.thawed) {
       const { x, y } = this.spot(spot);
       this.later(0.1, () => this.burst(x, y, ['#e8fbff', '#a9e3fb', '#fff'], 10, { speed: 170, size: 0.14 }));
@@ -265,7 +266,7 @@ export class Renderer {
     const x = clamp(mid.x, 76, this.width - 76);
     const y = Math.max(mid.y - this.cell * 0.5, this.top + 30);
     const size = clamp(24 + play.length * 2.4 + (play.times > 1 ? 6 : 0), 26, 46);
-    const late = play.boom ? 0.75 : 0; // the bang comes first
+    const late = play.boom ? 0.65 : 0; // the bang comes first
     this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 + late });
     if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 + late });
     if (praise && !play.boom) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
@@ -707,7 +708,7 @@ export class Renderer {
       }
       ghost.age += dt;
       if (fling) {
-        const t = ghost.age / 0.85;
+        const t = ghost.age / 0.75;
         if (t >= 1) return false;
         fling.vy += 900 * dt;
         ghost.x += fling.vx * dt;
@@ -721,7 +722,7 @@ export class Renderer {
         draw(ghost.x, ghost.y + t * t * this.cell * 2.4, lerp(1, 0.62, t), lerp(1, 1.25, Math.min(1, t * 2)), 1 - t * t);
         return true;
       }
-      const t = ghost.age / 0.2;
+      const t = ghost.age / 0.15;
       if (t >= 1) return false;
       draw(ghost.x, ghost.y, t < 0.35 ? lerp(1.07, 1.28, t / 0.35) : lerp(1.28, 0.2, (t - 0.35) / 0.65), undefined, 1 - t * t);
       return true;

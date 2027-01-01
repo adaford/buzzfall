@@ -114,6 +114,45 @@ test('without storage the game goes on for as long as it is open', async () => {
   assert.equal(phone.loadGame('level'), null);
 });
 
+test('a reset forgets everything but the sound, for good', async () => {
+  have([3, 2]);
+  const phone = await open();
+  phone.remember({ sound: false, best: 900, games: 4, taught: ['honey'] });
+  phone.saveGame('endless', { v: 1 });
+  phone.saveGame('level', { v: 1 });
+  assert.equal(phone.hasPlayed(), true);
+  phone.reset();
+  for (const now of [phone, await open()]) { // and when it is opened again
+    assert.equal(now.hasPlayed(), false);
+    assert.equal(now.nextLevel(), 1);
+    assert.deepEqual([now.progress.done, now.progress.seen, now.progress.losses], [[], [], {}]);
+    assert.deepEqual(now.record, { sound: false, best: 0, games: 0, taught: [] });
+    assert.deepEqual([now.loadGame('endless'), now.loadGame('level')], [null, null]);
+  }
+  phone.finished(1, first);
+  assert.deepEqual(stored().stars, [2]);
+  assert.equal(phone.hasPlayed(), true);
+});
+
+test('after a reset another window does not bring the old stars back', async () => {
+  have([3, 3, 3]);
+  const other = await open();
+  other.remember({ best: 700 });
+  const phone = await open();
+  phone.reset();
+  phone.finished(1, goalOnly);
+  other.failed(4); // it still shows the old map
+  assert.deepEqual(stored().stars, [1]);
+  other.remember({ taught: ['bomb'] });
+  assert.equal(other.record.best, 0);
+  assert.equal(other.nextLevel(), 2);
+  assert.equal(other.finished(4, all), false, 'that level is out of reach again');
+  assert.deepEqual(stored().stars, [1]);
+  phone.reset(); // also twice in the same moment
+  assert.equal(other.finished(2, all), false);
+  assert.deepEqual(stored().stars, []);
+});
+
 test('damaged progress is put right, and what can be read is kept', async () => {
   storage.set('buzzfall.map', '{"stars":[2,"3",null,9,-4],"done":["x",null,-1,99],"seen":["ice",7],"losses":[]}');
   const phone = await open();

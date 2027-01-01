@@ -35,7 +35,7 @@ export const RULES = {
   closed: 0, // columns closed on each side
   startRows: 3,
   grace: 10, // seconds to make a word once it is full
-  gravity: 34,
+  gravity: 46,
 
   // Tiles with a mind of their own: the chance that a letter comes as one.
   ice: 0,
@@ -140,7 +140,7 @@ export const PERKS = {
   carousel: { name: 'Merry-Go-Round', kind: 'odd', text: 'The columns keep moving over.', groups: ['moves', 'size'], rules: { every: { carousel: 11 } } },
   tumbled: { name: 'Tumbled', kind: 'odd', text: 'Letters land on their sides.', groups: ['look'], rules: { look: 'tumbled' } },
   upside: { name: 'Upside Down', kind: 'odd', text: 'The letters are the wrong way up.', groups: ['look'], rules: { look: 'upside' } },
-  moon: { name: 'Moon Gravity', kind: 'odd', text: 'Letters float down slowly.', groups: ['gravity'], rules: { gravity: 2.2 } },
+  moon: { name: 'Moon Gravity', kind: 'odd', text: 'Letters float down slowly.', groups: ['gravity'], rules: { gravity: 3 } },
   flicker: { name: 'Lights Out', kind: 'odd', text: 'The lights go out now and then.', groups: ['look'], rules: { every: { dark: 13 } } },
   backwards: { name: 'Backwards', kind: 'odd', text: 'Spell every word backwards.', groups: ['length', 'look', 'ends'], rules: { backwards: true } },
   thief: { name: 'Vowel Thief', kind: 'odd', text: 'A wasp keeps stealing your vowels.', groups: ['taking'], rules: { every: { thief: 9 } } },

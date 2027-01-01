@@ -178,13 +178,13 @@ export function collect(points, gained) {
   points = points.slice(0, 9);
   points.forEach((point, i) => {
     const box = goal.type === 'spell' ? row.what.children[point.place] : null;
-    fx.fly(point, middle(box ?? row.mark), { delay: i * 0.07, size: 10 }).then(() => {
+    fx.fly(point, middle(box ?? row.mark), { delay: i * 0.06, size: 10 }).then(() => {
       if (game !== mine) return;
       have[0] = Math.max(have[0], i === points.length - 1 ? now : Math.round(from + (gained * (i + 1)) / points.length));
       if (box) filled.add(point.place);
       again(row.el, 'pop');
       play('goal', have[0] / goal.need);
-      if (goal.type === 'spell' && i === points.length - 1) setTimeout(nextWord, 420, mine);
+      if (goal.type === 'spell' && i === points.length - 1) setTimeout(nextWord, 350, mine);
       tick(0);
     });
   });
@@ -229,7 +229,7 @@ export function earn(i, from = null, delay = 0) {
   coming[i] = true;
   const mine = game;
   const row = rows[i];
-  const flight = from ? fx.fly(from, middle(row.mark), { color: '#ffd34d', size: 13, life: 0.8, delay }) : Promise.resolve();
+  const flight = from ? fx.fly(from, middle(row.mark), { color: '#ffd34d', size: 13, life: 0.7, delay }) : Promise.resolve();
   flight.then(() => {
     if (game !== mine) return;
     lit[i] = true;
@@ -274,7 +274,7 @@ export function showWord(look) {
 /** The word was played: let it go green and fade. */
 export function acceptWord() {
   $('bubble').classList.add('show', 'ok');
-  hideWord(380);
+  hideWord(300);
 }
 
 /** It does not count. Say why. */

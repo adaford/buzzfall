@@ -6,8 +6,8 @@ import { hexPath } from './sprites.js';
 
 const TAU = Math.PI * 2;
 const SQRT3 = Math.sqrt(3);
-const COVER = 0.38; // seconds for the curtain to close
-const CLEAR = 0.42; // and to open again
+const COVER = 0.32; // seconds for the curtain to close
+const CLEAR = 0.36; // and to open again
 const POP = 0.17; // how long one hexagon of it takes to grow
 const DROP = 0.2; // and to shrink
 const PATIENCE = 6; // seconds to wait for a change of screens before opening anyway
@@ -179,7 +179,7 @@ export class Fx {
    * A drop of honey that swoops from one point { x, y } to another. `size` is
    * its radius. Resolves when it lands, or at once if it is cleared away.
    */
-  fly(from, to, { color = '#ffb327', size = 11, delay = 0, life = 0.65 } = {}) {
+  fly(from, to, { color = '#ffb327', size = 11, delay = 0, life = 0.55 } = {}) {
     this.#wake();
     const dx = to.x - from.x;
     const dy = to.y - from.y;

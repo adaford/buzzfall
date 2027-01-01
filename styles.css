@@ -172,8 +172,10 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   background: linear-gradient(#fffdf6, #ffeccb);
   box-shadow: inset 0 -5px 0 #eecb94, 0 4px 0 var(--edge), 0 8px 14px rgba(50, 22, 0, .25);
 }
+.small.danger { width: auto; min-width: 190px; align-self: center; color: #fff; background: linear-gradient(#f0644c, #d63d2a); border-color: #7a1c10; box-shadow: inset 0 -5px 0 #ad2a1a, 0 4px 0 #7a1c10, 0 8px 14px rgba(50, 22, 0, .25); }
 .big.second { min-height: 56px; font-size: 21px; border-radius: 22px; }
 .big.second:active, .small:active { transform: translateY(4px); box-shadow: inset 0 -3px 0 #eecb94, 0 0 0 var(--edge), 0 3px 6px rgba(50, 22, 0, .25); }
+.small.danger:active { box-shadow: inset 0 -3px 0 #ad2a1a, 0 0 0 #7a1c10, 0 3px 6px rgba(50, 22, 0, .25); }
 .big:disabled { filter: grayscale(.7); opacity: .85; }
 .small {
   min-height: 50px;
@@ -469,7 +471,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .ribbon::after { right: -21px; clip-path: polygon(0 0, 100% 0, 60% 50%, 100% 100%, 0 100%); }
 .hard .ribbon, .ribbon.hard { --band: #a44ff0; --fold: #6326b8; }
 #won .ribbon { --band: #5cb82c; --fold: #2f7d14; }
-#lost .ribbon, #over .ribbon { --band: #7a86a8; --fold: #48527a; }
+#lost .ribbon, #over .ribbon, #reset .ribbon { --band: #7a86a8; --fold: #48527a; }
 #over .ribbon.best { --band: #5cb82c; --fold: #2f7d14; }
 #paused .ribbon, #help .ribbon, #book .ribbon { --band: #3d9df5; --fold: #1660c4; }
 .close { position: absolute; right: -9px; top: -14px; width: 46px; height: 46px; border-radius: 50%; font-size: 21px; }
@@ -576,6 +578,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #rank { position: relative; flex: none; }
 #rank::after { content: ''; position: absolute; inset: -9px -6px; } /* more to aim at */
 .tip { max-width: 310px; font-size: 15px; line-height: 1.25; padding: 7px 13px; border-radius: 14px; background: rgba(255, 253, 244, .82); }
+#home-reset { position: relative; flex: none; font-weight: 700; }
+#home-reset::after { content: ''; position: absolute; inset: -7px -10px; }
 
 /* ------------------------------------------------------------------ map */
 

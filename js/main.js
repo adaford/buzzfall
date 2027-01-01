@@ -5,7 +5,7 @@
 import { hush, play, setSound, unlock } from './audio.js';
 import * as cards from './cards.js';
 import { Drag } from './drag.js';
-import { Game } from './engine.js';
+import { Game, RIPPLE } from './engine.js';
 import { Fx } from './fx.js';
 import { goalText } from './goals.js';
 import * as hud from './hud.js';
@@ -17,7 +17,7 @@ import { $, forgetPictures, middle, number } from './pictures.js';
 import { rankFor } from './ranks.js';
 import { LANE, Renderer, SPARK } from './render.js';
 import {
-  allStars, catchUp, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsFor, starsOf,
+  allStars, catchUp, failed, finished, hasPlayed, loadGame, lossesOn, met, nextLevel, progress, record, remember, reset, saveGame, starsFor, starsOf,
 } from './store.js';
 import { WORLDS } from './worlds.js';
 
@@ -170,7 +170,6 @@ function soon(seconds, run) {
 async function travel(to, prepare) {
   play('whoosh');
   await fx.wipe(() => arrive(to, prepare));
-  openedAt = performance.now();
 }
 
 function arrive(to, prepare) {
@@ -194,7 +193,7 @@ function arrive(to, prepare) {
   layout();
 }
 
-const CARDS = ['card', 'paused', 'won', 'lost', 'over', 'help', 'book'];
+const CARDS = ['card', 'paused', 'won', 'lost', 'over', 'help', 'book', 'reset'];
 
 /** Show a card, or none. */
 function open(name) {
@@ -247,7 +246,15 @@ function paintHome() {
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   $('install').hidden = !iPhone || installed;
+  $('home-reset').hidden = !hasPlayed();
   setWorld(worldOf(n));
+}
+
+/** All progress goes, and the game is as new. */
+function startAfresh() {
+  reset();
+  rolled.clear();
+  goHome();
 }
 
 /** How many stars to the next title. */
@@ -589,7 +596,7 @@ function letGo() {
   hud.acceptWord();
   play('word', Math.min(9, result.length));
   for (const { power, delay } of result.blasts.slice(0, 8)) play(power, delay);
-  if (result.power) play('charge', result.spots.length * 0.035 + SPARK - 0.05);
+  if (result.power) play('charge', result.spots.length * RIPPLE + SPARK - 0.05);
   if (result.thawed.length) play('thaw', 0.1);
   const broken = result.gone.find(({ cause }) => cause === 'crack');
   if (broken) play(broken.tile.what === 'goo' ? 'goo' : 'crack', 0.12);
@@ -608,7 +615,7 @@ function letGo() {
     remember({ taught: [...record.taught, power] });
     if (!result.boom) renderer.announce(...FIRST[power], { size: 34, life: 2.6, delay: 0.5 });
   }
-  hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.35 : 0.05);
+  hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.3 : 0.05);
   if (result.boom) challengeDone();
   save();
 }
@@ -689,6 +696,9 @@ function listen() {
   tap('rank', showNextRank);
   tap('home-book', () => lookUp('book'));
   tap('home-help', () => lookUp('help'));
+  tap('home-reset', () => open('reset'));
+  tap('reset-no', () => open(null));
+  tap('reset-yes', startAfresh);
   tap('map-home', goHome);
   tap('map-book', () => lookUp('book'));
   tap('map-find', () => map.goTo(nextLevel(), true));
