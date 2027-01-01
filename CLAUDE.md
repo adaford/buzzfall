@@ -7,7 +7,8 @@ so a push to `main` is a release.
 ## The owner's rules
 
 - Common dictionary words only. Never swap in a Scrabble list: words such as
-  "aa" that only work in Scrabble must not count.
+  "aa" that only work in Scrabble must not count. Swear words do count: the owner asked
+  for them. They have a `*` in the list, so that no hint ever shows one. Slurs stay out.
 - iPhone first. Check changes at phone size, with touch.
 - Letters fall, you drag and let go to spell, and a full hive ends the game.
 - The next letter must touch the current one. Touching another letter of the word is

@@ -50,6 +50,18 @@ test('words that only Scrabble players know are out', () => {
   assert.deepEqual(found.filter((word) => !fine.has(word)), []);
 });
 
+test('swear words count, but no hint ever shows one', () => {
+  const swear = `fuck fucks fucked fucker fucking shit shits shitty shitting bullshit piss pissed pisses pissing asshole
+    arsehole bitch bitches bastard cunt cock dick prick pussy tits twat wanker bollocks bugger damn goddamn crap`;
+  for (const word of swear.split(/\s+/)) assert.ok(lines.includes(`${word}*`), word);
+});
+
+test('a word counts when its plural does', () => {
+  for (const word of 'tonne plait skiff divan rupee franc islet knave torte owlet'.split(' ')) {
+    assert.deepEqual([all.has(word), all.has(`${word}s`)], [true, true], word);
+  }
+});
+
 test('the offline copy lists every file the game loads, and nothing missing', () => {
   const files = [...read('sw.js').match(/const FILES = \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   for (const file of files) if (file !== './') assert.ok(exists(file), `${file} is listed in sw.js but missing`);

@@ -51,7 +51,7 @@ too.
 Only common dictionary words count, so there are no Scrabble oddities like "aa"
 or "qat". The list is [data/words.txt](data/words.txt), one word per line in
 alphabetical order. Edit it to add or remove a word. A `*` marks a word that
-counts but is never given as a hint.
+counts but is never given as a hint, such as a swear word.
 
 ## Working on it
 
