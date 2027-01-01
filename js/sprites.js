@@ -733,7 +733,7 @@ function paintFrost(ctx) {
 }
 
 /** Honey round the edge of a cell that has to be cleared. */
-function paintWax(ctx) {
+function paintWax(ctx, layers) {
   const glow = ctx.getTransform().a;
   ctx.save(); // a warm glow
   ctx.shadowColor = '#ffc22e';
@@ -743,12 +743,21 @@ function paintWax(ctx) {
   hexPath(ctx, 0, 0, 0.95);
   ctx.stroke();
   ctx.restore();
-  const rim = (width, color, y = 0) => {
+  const rim = (width, color, y = 0, size = 0.95) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
-    hexPath(ctx, 0, y, 0.95);
+    hexPath(ctx, 0, y, size);
     ctx.stroke();
   };
+  // Every further layer is another ring of honey further in, and the letter shines through more of it.
+  for (let i = layers - 1; i > 0; i--) {
+    hexPath(ctx, 0, 0, 0.95);
+    ctx.fillStyle = 'rgba(255, 160, 10, .2)';
+    ctx.fill();
+    rim(0.17, '#8a4300', 0, 0.95 - i * 0.15);
+    rim(0.11, '#ffb520', 0, 0.95 - i * 0.15);
+    rim(0.03, 'rgba(255,252,220,.8)', -0.02, 0.95 - i * 0.15);
+  }
   const h = (0.95 * SQRT3) / 2;
   const drips = [[-0.36, -h, 0.09, 0.2], [-0.12, -h, 0.065, 0.1], [0.34, -h, 0.085, 0.17], [-0.3, h, 0.075, 0.13], [0.06, h, 0.095, 0.2], [0.36, h, 0.06, 0.09], [-0.72, -0.4, 0.07, 0.13], [0.75, -0.34, 0.07, 0.16]];
   const run = (grow, color) => {
@@ -852,8 +861,8 @@ export class SpriteSheet {
   }
 
   /** A honey rim, to stamp over a cell that has to be cleared, full or empty. */
-  wax() {
-    return this.#sprite('wax', (ctx, cx, cy, r) => within(ctx, cx, cy, r, paintWax));
+  wax(layers = 1) {
+    return this.#sprite(`wax|${layers}`, (ctx, cx, cy, r) => within(ctx, cx, cy, r, () => paintWax(ctx, layers)));
   }
 
   /** A soft halo to pulse behind a charged or selected tile. */

@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { Game } from '../js/engine.js';
-import { isMet } from '../js/challenges.js';
+import { doesFor, isAbout } from '../js/challenges.js';
 import { Lexicon } from '../js/lexicon.js';
 
 export const lexicon = new Lexicon(readFileSync(new URL('../data/words.txt', import.meta.url), 'utf8'));
@@ -34,8 +34,16 @@ const SLOWER = {
 
 const total = (list) => list.reduce((a, b) => a + b, 0);
 
-/** One game. Returns how it went; `at(game)` is called after every word. */
-export function play(stage, person, seed, { most = 600, at } = {}) {
+/** The chance to see at least one of these words when looking for just them. */
+export const chanceToSee = (words, person) => 1 - words.reduce((miss, word) => (
+  miss * (1 - Math.min(0.9, PEOPLE[person].spots[Math.min(word.length, 8) - 3] * (word.length > 4 ? 1.5 : 1)))
+), 1);
+
+/**
+ * One game. Returns how it went. `at(game, result)` is called after every word,
+ * and `sees(words)` with all that there is to find when they look for the next.
+ */
+export function play(stage, person, seed, { most = 600, at, sees } = {}) {
   const { think, spells, spots, keen, chase, aim } = PEOPLE[person];
   let state = (seed * 7919 + 13) >>> 0;
   const random = () => {
@@ -56,38 +64,47 @@ export function play(stage, person, seed, { most = 600, at } = {}) {
   const narrow = share ? (1 / share) ** 0.6 : 6; // it takes longer when the easy words do not count
 
   const spot = ({ word }) => spots[Math.min(word.length, 8) - 3];
+  let places = new Map(); // where each letter is now
   /** How much a word does for the goal. */
   const useful = ({ path, word }) => {
     const { goal } = s;
-    const places = path.map((id) => game.find(id));
+    const mine = path.map((id) => places.get(id));
     let use = 1;
     if (rules.rocks || rules.ice || rules.goo) {
-      if (places.some(({ col, row }) => game.near(col, row).some(({ tile }) => tile.what || tile.ice))) use += 0.6 * aim;
+      if (mine.some(({ col, row }) => game.near(col, row).some(({ tile }) => tile.what || tile.ice))) use += 0.6 * aim;
     }
-    if (goal?.type === 'wax') use += aim * places.filter(({ col, row }) => goal.cells.includes(`${col}${row}`)).length;
+    if (goal?.type === 'wax') use += aim * mine.filter(({ col, row }) => goal.cells.includes(`${col}${row}`)).length;
     if (goal?.type === 'babies') {
-      const baby = game.tiles().find(({ tile }) => tile.what === 'baby');
-      if (baby) use += 2.5 * aim * places.filter(({ col, row }) => col === baby.col && row < baby.row).length;
+      const baby = [...places.values()].find(({ tile }) => tile.what === 'baby');
+      if (baby) use += 2.5 * aim * mine.filter(({ col, row }) => col === baby.col && row < baby.row).length;
     }
     if (goal?.type === 'spell') {
-      use += aim * [...new Set(word)].filter((ch) => [...goal.word].some((c, i) => c === ch && !goal.got[i])).length;
+      const { wanted } = game;
+      use += aim * [...new Set(word)].filter((ch) => wanted.includes(ch)).length;
     }
     if (goal?.type === 'long' && word.length >= goal.size) use += aim * 1.5;
     if (goal?.type === 'powers' && word.length >= 4 - rules.sooner) use += aim;
     return use;
   };
 
+  /** The words that do something for a challenge. */
+  const fitFor = (ask, words) => {
+    const about = isAbout(ask);
+    if (about === 'letters' || about === 'length') return words.filter(({ word }) => doesFor(ask, { text: word }, game));
+    return words.filter(({ path }) => path.some((id) => places.get(id).tile.power || places.get(id).tile.gold) || ask.kind === 'points')
+      .filter(({ path }) => doesFor(ask, game.preview(path), game));
+  };
+
   /** Words of this many letters are what the level wants. */
   const isAimedAt = (n) => (s.goal?.type === 'long' && n >= s.goal.size) || (s.goal?.type === 'powers' && n >= 4 - rules.sooner);
 
-  const seen = { fulls: 0, asks: 0, shuffles: 0 };
+  const seen = { fulls: 0, shuffles: 0 };
   let next = 2.2 + think * 0.6;
   let since = 0; // when the last word was made
   while (!s.over && s.time < most) {
     game.update(1 / 12);
     for (const { type, why } of game.events) {
       if (type === 'full') seen.fulls++;
-      if (type === 'ask') seen.asks++;
       if (type === 'moves' && why === 'stuck') seen.shuffles++;
     }
     game.events.length = 0;
@@ -98,11 +115,11 @@ export function play(stage, person, seed, { most = 600, at } = {}) {
     if (rules.mystery) {
       for (const { tile } of game.tiles()) if (tile.hidden && random() < 0.5) { game.reveal(tile.id); next += 0.35; }
     }
-    const words = game.words({ max: 9, limit: 3000 }).filter(({ path }) => path.every((id) => {
-      const { tile, row } = game.find(id);
-      return game.isSettled(tile, row) && !tile.hidden;
-    }));
+    places = new Map(game.tiles().map((place) => [place.tile.id, place]));
+    const ready = new Set([...places.values()].filter(({ tile, row }) => game.isSettled(tile, row) && !tile.hidden).map(({ tile }) => tile.id));
+    const words = game.words({ max: 9, limit: 3000 }).filter(({ path }) => path.every((id) => ready.has(id)));
     if (!words.length) { next = s.time + 1; continue; }
+    sees?.(words);
 
     let choice = null;
     let extra = 0;
@@ -111,15 +128,15 @@ export function play(stage, person, seed, { most = 600, at } = {}) {
       if (!path) { since = s.time; continue; }
       choice = { path };
     }
-    if (!choice && s.ask && s.ask.kind !== 'quick' && random() < chase) {
-      const fit = words.filter(({ path }) => isMet(s.ask, game.preview(path), game));
-      const miss = fit.reduce((p, found) => p * (1 - Math.min(0.9, spot(found) * (found.word.length > 4 ? 1.5 : 1))), 1);
-      if (fit.length && random() > miss) choice = pick(fit, spot);
+    const open = s.asks.filter(({ done, kind }) => !done && !['quick', 'score'].includes(kind));
+    if (!choice && open.length && random() < chase) {
+      const fit = fitFor(open[Math.floor(random() * open.length)], words);
+      if (fit.length && random() < chanceToSee(fit.map(({ word }) => word), person)) choice = pick(fit, spot);
       else extra = 0.4;
     }
     if (!choice) {
       let pool = words;
-      const charged = words.filter(({ path }) => path.some((id) => game.find(id).tile.power));
+      const charged = words.filter(({ path }) => path.some((id) => places.get(id).tile.power));
       if (charged.length && random() < keen * (game.count > game.cells * 0.68 ? 1.5 : 1)) pool = charged;
       const sizes = [3, 4, 5, 6, 7].map((n, i) => ({ list: pool.filter(({ word }) => Math.min(word.length, 7) === n), n, i })).filter(({ list }) => list.length);
       const { list } = pick(sizes, ({ n, i }) => spells[i] * (isAimedAt(n) ? 1 + aim * 0.5 : 1));
@@ -133,15 +150,15 @@ export function play(stage, person, seed, { most = 600, at } = {}) {
         continue;
       }
     }
-    const { met } = game.submit(choice.path);
+    const result = game.submit(choice.path);
     since = s.time;
-    at?.(game);
+    at?.(game, result);
     const scarce = Math.min(2.5, Math.max(1, Math.sqrt(45 / words.length)));
     const luck = 0.45 + 1.1 * random() ** 1.2 + (random() < 0.08 ? 1.3 : 0);
     const pressed = game.count > game.cells * 0.75 ? 0.85 : 1;
-    next = s.time + Math.max(1.1, think * (scarce * narrow * slower * luck * pressed + extra)) + (met ? 1.2 : 0);
+    next = s.time + Math.max(1.1, think * (scarce * narrow * slower * luck * pressed + extra)) + (result.boom ? 1.2 : 0);
   }
-  return { ...seen, won: s.won, time: s.time, words: s.words, stars: s.won ? Math.min(3, 1 + s.stars) : 0, met: s.stars, score: s.score };
+  return { ...seen, won: s.won, time: s.time, words: s.words, stars: game.stars, asks: s.asks, score: s.score };
 }
 
 /** A game that nobody touches. Returns whether it was won all the same. */

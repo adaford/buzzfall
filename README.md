@@ -19,20 +19,24 @@ each letter must touch one you already have, not always the last. Drag back a
 letter to undo it. A wrong word costs nothing. When the hive is full you have a
 few seconds to make a word, or it is over.
 
-**Levels.** Reach the goal on the card to win: make so many words, score points,
-collect the letters of a word, clear the honey, bring down the baby bees. Every
-level mixes up to four of 64 **perks**. Green ones help (bombs, lightning, wild
-cards), red ones hurt (hardly any vowels, five letters or more, sticky goo) and
-purple ones are just strange (upside down, backwards, lights out).
+**Levels.** Each has a goal: make so many words, score points, collect the
+letters of some words, clear the honey, bring down the baby bees. It also mixes
+up to four of 64 **perks**. Green ones help (bombs, lightning, wild cards), red
+ones hurt (hardly any vowels, five letters or more, sticky goo) and purple ones
+are just strange (upside down, backwards, lights out). A level takes two to five
+minutes, and they get harder as you go.
 
-**Challenges.** Now and then a purple challenge shows at the top, such as "End a
-word with N" or "Spell an animal". Do it in time and most of the hive blows up.
-Finishing a level earns a star, and so does each challenge, up to three.
+**Stars.** A level has three: one for the goal and one for each of two purple
+challenges, such as "End 3 words with N" or "Spell 2 animals". You see all three
+before you start, and they stay at the top of the board while you play. Doing a
+challenge also blows up most of the hive. Reaching the goal ends the level, so
+do the challenges on the way. A star you missed can be earned another time.
 
-**Endless.** No goal and no perks. The bees speed up until you lose.
+**Endless.** No goal and no perks. Now and then there is a challenge to do in
+time, for a big boom. The bees speed up until you lose.
 
-**Powers.** Longer words leave their last letter behind with a power. Use that
-letter in a word to set it off. A power caught in a blast goes off too.
+**Powers.** A longer word turns a letter near it into a power letter. Use that
+one in a word to set it off. A power caught in a blast goes off too.
 
 | Word length | Power | What it does |
 | --- | --- | --- |
@@ -66,7 +70,7 @@ node --test               # rules, levels, word list and file checks (Node 22 or
 | `js/letters.js`, `js/lexicon.js`, `js/hex.js`, `js/drag.js` | Letters, words, the honeycomb, and turning a finger's path into a word |
 | `js/render.js`, `js/sprites.js`, `js/worlds.js` | Drawing the board and its ten worlds |
 | `js/map.js`, `js/fx.js`, `js/icons.js` | The map, the effects over everything, and the small pictures |
-| `js/hud.js`, `js/cards.js`, `js/pictures.js` | The row at the top, and the cards |
+| `js/hud.js`, `js/cards.js`, `js/pictures.js` | The list at the top of the board, and the cards |
 | `js/audio.js` | Sounds, all made in code |
 | `js/main.js` | Screens, touch and the frame loop |
 | `js/store.js`, `js/ranks.js` | What the phone remembers, and the titles for stars |
@@ -75,12 +79,13 @@ node --test               # rules, levels, word list and file checks (Node 22 or
 
 ### Changing the levels
 
-A level is a line such as `words 12 | ice slow | 1.80`: the goal, the perks and
-the seconds between bees. Edit a line by hand, or let the tool make them all
-again after a change to the rules:
+A level is a line such as `words 30, ends n 3, length 7 | ice slow | 1.80`: the
+goal and the two challenges, the perks, and the seconds between bees. Edit a line
+by hand, or let the tool make them all again after a change to the rules:
 
 ```
-node tools/levels.mjs           # make all 150 (takes some minutes)
+node tools/levels.mjs           # make all 150 (takes a quarter of an hour)
+node tools/levels.mjs 21 22     # show what it would make of these
 node tools/levels.mjs check     # have simulated players try each one
 ```
 

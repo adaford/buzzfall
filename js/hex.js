@@ -21,14 +21,17 @@ function stepRow(col, row, dir) {
 
 const isInside = (col, row) => col >= 0 && col < COLS && row >= 0 && row < ROWS;
 
-/** The up to six cells touching (col, row), as [col, row] pairs. */
-export function around(col, row) {
+// Worked out once, also for the letters that are to land above the top row.
+const beside = Array.from({ length: COLS }, (_, col) => Array.from({ length: ROWS + 4 }, (__, row) => {
   const cells = [[col, row + 1], [col, row - 1]];
   for (const side of [-1, 1]) {
     cells.push([col + side, stepRow(col, row, 1)], [col + side, stepRow(col, row, -1)]);
   }
   return cells.filter(([c, r]) => isInside(c, r));
-}
+}));
+
+/** The up to six cells touching (col, row), as [col, row] pairs. Everybody gets the same list, so only read it. */
+export const around = (col, row) => beside[col][row] ?? [];
 
 export function touching(a, b) {
   return around(a.col, a.row).some(([c, r]) => c === b.col && r === b.row);

@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { kinds, isMet, pickChallenge } from '../js/challenges.js';
+import { challengeText, doesFor, kinds, parseChallenge, pickChallenge } from '../js/challenges.js';
 import { Game, TUNING } from '../js/engine.js';
 import { VALUES } from '../js/letters.js';
-import { GOALS, goalText } from '../js/goals.js';
+import { GOALS, clock, goalText } from '../js/goals.js';
 import { COLS, ROWS, touching } from '../js/hex.js';
-import { LEVEL_COUNT, easier, isHard, levelAt } from '../js/levels.js';
+import { LEVEL_COUNT, easier, isHard, levelAt, parseLevel } from '../js/levels.js';
 import { Lexicon } from '../js/lexicon.js';
 import { PERKS, RULES, describe, goTogether, rulesFor } from '../js/perks.js';
 import { TOPICS } from '../js/topics.js';
@@ -18,10 +18,11 @@ const LIVELY = { ...TUNING, askFirst: 1e9 };
 
 /**
  * A level with these perks. Columns are written bottom letter first, and an
- * entry may be a letter or [letter, what else the tile has].
+ * entry may be a letter or [letter, what else the tile has]. Challenges are
+ * written as on a level: "ends n 3".
  */
-function level(perks, { columns, goal = { type: 'words', need: 1e6 }, pace = 1e9, tuning = QUIET, seed = 7, ...stage } = {}) {
-  const game = Game.create(ALL, { seed, tuning, stage: { n: 30, goal, perks, pace, perWord: 4, sun: 100, ...stage } });
+function level(perks, { columns, goal = { type: 'words', need: 1e6 }, asks = [], pace = 1e9, tuning = QUIET, seed = 7, ...stage } = {}) {
+  const game = Game.create(ALL, { seed, tuning, stage: { n: 30, goal, asks: asks.map(parseChallenge), perks, pace, perWord: 4, sun: 100, ...stage } });
   if (columns) {
     game.s.columns = Array.from({ length: COLS }, (_, col) => (columns[col] ?? []).map((entry, row) => {
       const [ch, more = {}] = Array.isArray(entry) ? entry : [entry];
@@ -128,8 +129,7 @@ test('perks for letters: tiles with two letters, with ING, and with any', () => 
   const wild = spell([], ['h', 'o', 'n', '*', 'y']);
   assert.equal(wild.result.text, 'honey');
   assert.equal(wild.result.points, 10 * 3 * (VALUES.h + VALUES.o + VALUES.n + 1 + VALUES.y), 'a wild card is worth one');
-  const last = spell([], ['h', 'o', 'n', 'e', '*']);
-  assert.deepEqual([last.game.tileAt(4, 0).ch, last.game.tileAt(4, 0).power], [last.result.text[4], 'bomb'], 'it stays the letter it stood for');
+  assert.equal(wild.game.count, 0, 'and goes with the rest of its word');
 });
 
 test('wild tiles do not pile up, as each one makes the search for words slower', () => {
@@ -169,15 +169,17 @@ test('perks for words: which ones count, and what the player is told', () => {
 test('a wild tile makes the word that the goal or the challenge needs', () => {
   /** What these letters spell when the goal still needs those in capitals. */
   const spelled = (goal, letters, end) => {
-    const game = level([], { goal: { type: 'spell', word: goal.toLowerCase() }, columns: row(letters) });
+    const game = level([], { goal: { type: 'spell', words: [goal.toLowerCase()] }, asks: end ? [`ends ${end}`] : [], columns: row(letters) });
     game.s.goal.got = [...goal].map((ch) => ch === ch.toLowerCase());
-    if (end) game.s.ask = { kind: 'ends', letter: end, text: '', left: 30, time: 45 };
     return game.preview(ids(game, flat(letters.length))).text;
   };
   assert.deepEqual([spelled('bee', '*ar'), spelled('Bee', '*ar')], ['ear', 'bar']);
   assert.deepEqual([spelled('sugar', 's*n'), spelled('sUgar', 's*n')], ['sin', 'sun']);
   assert.equal(spelled('Zebra', '*ee'), 'see', 'no odd word just for that');
   assert.deepEqual([spelled('suGar', '*et', 't'), spelled('suGar', 'ca*', 't')], ['get', 'cat'], 'both if it can, or the challenge');
+  const done = level([], { asks: ['ends t'], goal: { type: 'spell', words: ['bun'] }, columns: row('ca*') });
+  done.s.asks[0].done = true;
+  assert.notEqual(done.preview(ids(done, flat(3))).text, 'cat', 'a challenge that is done has no say');
 });
 
 test('Single File: each letter has to touch the one before', () => {
@@ -203,7 +205,8 @@ test('Backwards: the last letter first', () => {
   const game = level(['backwards'], { columns: row('yenoh') });
   const found = game.words().find(({ word }) => word === 'honey');
   assert.ok(game.preview(found.path).ok);
-  assert.equal(game.submit(found.path).keeper.col, 4, 'the last one touched keeps the power');
+  assert.deepEqual(found.path, ids(game, flat(5)));
+  assert.ok(game.submit(found.path).ok);
 });
 
 test('perks for speed', () => {
@@ -508,7 +511,7 @@ test('things that happen by themselves', () => {
   const tops = (perks, options) => run(level(perks, { columns: Array.from({ length: COLS }, (_, col) => ['a', 'e', col < 5 ? 't' : 'x']), ...options }), 9)
     .filter(({ type }) => type === 'taken').map(({ tile }) => tile.ch);
   assert.deepEqual([tops(['tidy']), tops(['tidy', 'must:t'])], [['x', 'x'], ['x', 'x']]);
-  assert.ok(!tops(['tidy'], { goal: { type: 'spell', word: 'xx' } }).includes('x'));
+  assert.ok(!tops(['tidy'], { goal: { type: 'spell', words: ['xx'] } }).includes('x'));
   const thief = during('thief', 30).events.filter(({ by }) => by === 'wasp');
   assert.ok(thief.length >= 3 && thief.every(({ tile }) => 'aeiou'.includes(tile.ch)));
 
@@ -577,7 +580,9 @@ test('every goal can be read, counts what it should, and wins once', () => {
   assert.equal(wins(one({ type: 'powers', need: 1 }, 'cats').events), 1);
   assert.equal(wins(one({ type: 'wax', cells: ['00', '10', '20'] }, 'cat').events), 1);
   const wax = one({ type: 'wax', cells: ['00', '01', '30'] }, 'cats').game;
-  assert.deepEqual([wax.s.goal.have, wax.s.goal.cells], [2, ['01']], 'a letter that stays, charged, clears its cell too');
+  assert.deepEqual([wax.s.goal.have, wax.s.goal.cells], [2, ['01']]);
+  const deep = one({ type: 'wax', cells: ['00', '00', '10', '10', '10'] }, 'cat').game;
+  assert.deepEqual([deep.s.goal.need, deep.s.goal.have, deep.s.goal.cells], [5, 2, ['00', '10', '10']], 'one layer at a time');
   const floor = Array.from({ length: COLS }, (_, col) => `${col}0`);
   const leaky = level(['leak'], { goal: { type: 'wax', cells: floor }, columns: floor.map(() => ['c', 'a', 't']) });
   assert.equal(run(leaky, 6).filter(({ type }) => type === 'taken').length, 1);
@@ -592,18 +597,30 @@ test('every goal can be read, counts what it should, and wins once', () => {
   assert.equal(hurried(['01', '37']), 0);
   assert.ok(hurried(['36', '37']) >= 3);
 
-  const bee = one({ type: 'spell', word: 'bee' }, 'cable').game;
+  const collect = (...words) => ({ type: 'spell', words });
+  const bee = one(collect('bee'), 'cable').game;
   assert.deepEqual(bee.s.goal.got, [true, true, false]);
-  const fee = one({ type: 'spell', word: 'bee' }, 'feed');
+  const fee = one(collect('bee'), 'feed');
   assert.deepEqual(fee.game.s.goal.got, [false, true, true]);
-  assert.equal(wins(one({ type: 'spell', word: 'bee' }, 'beet').events), 1);
+  assert.equal(wins(one(collect('bee'), 'beet').events), 1);
+  const two = one(collect('at', 'bee'), 'cable').game;
+  assert.deepEqual([two.s.goal.at, two.s.goal.have, two.wanted], [0, 1, ['t']], 'only for the first word of the two');
+  two.s.columns = level([], { columns: row('beet') }).s.columns;
+  assert.equal(two.submit(ids(two, flat(4))).filled.length, 1);
+  assert.deepEqual([two.s.goal.at, two.s.goal.have, two.wanted, two.s.won], [1, 2, ['b', 'e', 'e'], false], 'then comes the next, from its first letter');
+  two.s.columns = level([], { columns: row('beet') }).s.columns;
+  two.submit(ids(two, flat(4)));
+  assert.ok(two.s.won);
 
   const hold = level([], { goal: { type: 'hold', need: 6 }, columns: row('cat') });
   assert.equal(wins(run(hold, 5.8)), 0);
   assert.equal(wins(run(hold, 0.4)), 1);
-  for (const goal of [{ type: 'long', need: 3, size: 6 }, { type: 'score', need: 12000 }, { type: 'babies', need: 1 }]) assert.ok(!goalText(goal).includes('undefined'));
-  assert.equal(goalText({ type: 'babies', need: 1 }), 'Bring down 1 baby bee');
-  assert.equal(goalText({ type: 'score', need: 12000 }), 'Score 12,000 points');
+  const texts = ['long 12 5+', 'score 12000', 'babies 1', 'hold 150', 'wax floor', 'wax floor 3', 'spell bee', 'spell bee hive honey'].map((line) => goalText(parseLevel(line, 9).goal));
+  assert.deepEqual(texts, [
+    'Spell 12 words of 5+ letters', 'Score 12,000 points', 'Bring down 1 baby bee', 'Hold out for 2:30', 'Clear the letters on honey',
+    'Clear the honey, 3 layers deep', 'Collect the letters of BEE', 'Collect the letters of BEE, HIVE and HONEY',
+  ]);
+  assert.deepEqual([0, 9.2, 60, 119.5].map(clock), ['0:00', '0:10', '1:00', '2:00']);
 });
 
 test('the word that the bees point out helps with the goal', () => {
@@ -614,7 +631,7 @@ test('the word that the bees point out helps with the goal', () => {
   };
   const two = [...row('catx'), ...row('dog')];
   assert.equal(pointedOut({ type: 'words', need: 9 }, two), 'cat dog god');
-  assert.equal(pointedOut({ type: 'spell', word: 'dig' }, two), 'dog god');
+  assert.equal(pointedOut({ type: 'spell', words: ['dig', 'cat'] }, two), 'dog god');
   assert.equal(pointedOut({ type: 'wax', cells: ['00', '10', '40', '27'] }, two), 'cat');
   assert.equal(pointedOut({ type: 'score', need: 9000 }, [...row('catx'), ...row('zoo')]), 'zoo');
   assert.equal(pointedOut({ type: 'babies', need: 9 }, [...row('catx'), ['d', ['', { what: 'baby' }]], ['o'], ['g']]), 'dog god');
@@ -657,128 +674,155 @@ test('after a win what is left bursts for points', () => {
 
 // --------------------------------------------------------------- challenges
 
-test('a challenge is always possible, but never what most words would do', () => {
+/** An endless game with these letters, and no challenge but the ones a test gives it. */
+function endless(columns, { tuning = QUIET, seed = 7 } = {}) {
+  const game = Game.create(ALL, { seed, tuning });
+  if (columns) Object.assign(game.s, { columns: level([], { columns }).s.columns, bees: [], spawnIn: 1e9, nextId: 999 });
+  return game;
+}
+const offered = (ask) => ({ ...parseChallenge(ask), have: 0, left: 30, time: 45 });
+
+test('a challenge of the endless game is always possible, but never what most words would do', () => {
   const seen = new Set();
   const perKind = {};
   for (let seed = 1; seed <= 120; seed++) {
-    const stage = seed % 3 ? levelLike([], { n: 1 + (seed * 7) % 150 }) : null;
-    const game = Game.create(ALL, { seed, stage, tuning: TUNING });
+    const game = Game.create(ALL, { seed, tuning: TUNING });
+    game.s.level = 1 + (seed % 14);
     run(game, 5 + (seed % 9));
     game.oneOf(game.tiles()).tile.power = 'bomb';
     game.s.longest = 'cats';
-    game.s.ask = null;
+    game.s.asks = [];
     game.s.asked = [];
     const ask = pickChallenge(game);
     if (!ask) continue;
-    game.s.ask = ask;
+    game.s.asks = [ask];
     seen.add(ask.kind);
     perKind[ask.kind] = (perKind[ask.kind] ?? 0) + 1;
-    assert.ok(ask.text.length <= 30, ask.text);
-    assert.ok(ask.left === ask.time && ask.time >= 40);
+    assert.ok(ask.need === 1 && ask.left === ask.time && ask.time >= 40);
     if (ask.kind === 'quick') continue;
     const words = game.words({ max: 9 });
-    const fit = words.filter(({ path }) => isMet(ask, game.preview(path), game));
-    assert.ok(fit.length, `nothing on the board does "${ask.text}"`);
-    assert.ok(fit.length < words.length * 0.5, `"${ask.text}": ${fit.length} of ${words.length}`);
+    const fit = words.filter(({ path }) => game.preview(path).asks[0]);
+    assert.ok(fit.length, `nothing on the board does "${challengeText(ask)}"`);
+    assert.ok(fit.length < words.length * 0.5, `"${challengeText(ask)}": ${fit.length} of ${words.length}`);
   }
-  assert.ok(seen.size >= kinds.length - 2, `only ${[...seen]}`);
+  const some = kinds.filter((kind) => !['clear', 'score'].includes(kind)); // for levels only
+  assert.ok(seen.size >= some.length - 2, `only ${[...seen]}`);
   assert.ok(Math.max(...Object.values(perKind)) < 40, JSON.stringify(perKind));
 });
 
-test('nobody has to be quick where short words do not count', () => {
-  const kindsWith = (perk) => {
-    const game = level([perk], { columns: Array.from({ length: COLS }, () => ['s', 'a', 't', 'e', 'r']) });
-    return new Set(Array.from({ length: 90 }, () => pickChallenge(game)?.kind));
-  };
-  assert.ok(kindsWith('slow').has('quick'));
-  for (const perk of ['four', 'five', 'even', 'odd', 'must:e', 'backwards', 'turns']) assert.ok(!kindsWith(perk).has('quick'), perk);
+test('a challenge says in a few words what to do, once and more often', () => {
+  const say = (...asks) => asks.map((ask) => challengeText(parseChallenge(ask)));
+  assert.deepEqual(say('ends n', 'ends n 3', 'topic food', 'topic animal 2', 'length 7', 'length 6 2', 'power honey 3', 'power queen', 'has x', 'has b 2'), [
+    'End a word with N', 'End 3 words with N', 'Spell a food or drink', 'Spell 2 animals', 'Spell a word of 7+ letters', 'Spell 2 words of 6+ letters',
+    'Use 3 Honey letters', 'Use a Queen', 'Use an X in a word', 'Use a B in 2 words',
+  ]);
+  assert.deepEqual(say('points 250', 'points 250 2', 'clear 15', 'score 4000', 'quick 4 12', 'same 3', 'without e 5 2', 'gold 3'), [
+    'Make a 250-point word', 'Make two 250-point words', 'Clear 15 letters with one word', 'Score 4,000 points', 'Make 4 words in 12 seconds',
+    'Same first and last letter ×3', 'Spell 2 words of 5+ with no E', 'Use 3 golden letters',
+  ]);
 });
 
-test('doing a challenge blows up most of the hive and earns a star', () => {
+test('a challenge of a level counts up, then blows up most of the hive and earns its star', () => {
   const columns = Array.from({ length: COLS }, () => ['x', 'x', 'x', 'x', 'x', 'x']);
   [columns[0][0], columns[1][0], columns[2][0]] = ['c', 'a', 't'];
-  columns[6][5] = ['', { what: 'baby' }];
-  const game = level([], { columns });
-  game.s.ask = { kind: 'ends', letter: 't', text: '', left: 30, time: 45 };
-  const path = ids(game, flat(3));
-  assert.equal(game.preview(path).met, true);
+  [columns[4][0], columns[5][0], columns[6][0]] = ['r', 'a', 't'];
+  columns[3][5] = ['', { what: 'baby' }];
+  const game = level([], { columns, asks: ['ends t 2', 'length 7'] });
+  const [cat, rat] = [flat(3), [[4, 0], [5, 0], [6, 0]]].map((cells) => ids(game, cells));
+  assert.deepEqual([game.preview(cat).asks, game.preview(cat).done], [[1, 0], []]);
+  assert.equal(game.submit(cat).boom, null, 'once is not enough');
+  assert.deepEqual([game.s.asks[0].have, game.stars], [1, [false, false, false]]);
+
+  assert.deepEqual(game.preview(rat).done, [0]);
   const before = game.count;
-  const result = game.submit(path);
+  const result = game.submit(rat);
   assert.ok(result.boom);
   assert.ok(result.gone.length > before * 0.6 && result.gone.length < before * 0.75, `${result.gone.length} of ${before}`);
-  assert.equal(game.s.stars, 1);
-  assert.equal(game.s.ask, null);
+  assert.deepEqual([game.s.asks[0].done, game.s.asks[1].done, game.stars], [true, false, [false, true, false]]);
   assert.equal(game.tiles().filter(({ tile }) => tile.what === 'baby').length, 1);
   const delays = result.gone.filter(({ cause }) => cause === 'boom').map(({ delay }) => delay);
   assert.ok(Math.min(...delays) > 0.3, 'the word goes first');
 
-  const wrong = level([], { columns: row('tea') });
-  wrong.s.ask = { kind: 'ends', letter: 't', text: '', left: 30, time: 45 };
-  assert.equal(wrong.submit(ids(wrong, flat(3))).boom, null);
-  assert.ok(wrong.s.ask);
+  game.s.columns = level([], { columns: row('cat') }).s.columns;
+  const again = game.submit(ids(game, flat(3)));
+  assert.deepEqual([again.boom, again.asks, game.s.asks[0].have], [null, [0, 0], 2], 'it is done only once');
 });
 
-test('challenges come one after another, and wait while a word is being spelled', () => {
-  const game = level([], { pace: 3, tuning: TUNING });
+test('the boom of a challenge does not take the letter that the word has just charged', () => {
+  const columns = Array.from({ length: COLS }, () => ['x', 'x', 'x', 'x', 'x']);
+  [...'honey'].forEach((ch, col) => { columns[col][0] = ch; });
+  const game = level([], { columns, asks: ['ends y'] });
+  const { boom, charged } = game.submit(ids(game, flat(5)));
+  assert.ok(boom);
+  assert.equal(game.find(charged).tile.power, 'bomb');
+});
+
+test('the challenges of a level are there from the start, and none comes or goes', () => {
+  const game = level([], { asks: ['ends n 3', 'length 7'], pace: 3, tuning: TUNING });
+  const events = run(game, 100);
+  assert.ok(game.s.time > 60);
+  assert.equal(events.filter(({ type }) => ['ask', 'expired'].includes(type)).length, 0);
+  assert.deepEqual(game.s.asks.map(({ kind, need, have, done }) => [kind, need, have, done]), [['ends', 3, 0, false], ['length', 1, 0, false]]);
+});
+
+test('challenges of the endless game come one after another, and wait while a word is being spelled', () => {
+  const game = endless(null, { tuning: { ...TUNING, pace: [3] } });
   const first = run(game, 9).filter(({ type }) => type === 'ask');
   assert.equal(first.length, 1);
   const path = [...game.s.columns[0]].slice(0, 2).map(({ id }) => id);
-  const held = run(game, game.s.ask.time + 5, { path });
+  const held = run(game, game.s.asks[0].time + 5, { path });
   assert.equal(held.filter(({ type }) => type === 'expired').length, 0);
   const next = run(game, 12);
   assert.deepEqual(next.map(({ type }) => type).filter((type) => ['expired', 'ask'].includes(type)), ['expired', 'ask']);
   assert.notEqual(game.s.asked.at(-1), game.s.asked.at(-2));
+
+  const done = endless(row('cat'));
+  done.s.asks = [offered('ends t')];
+  assert.ok(done.submit(ids(done, flat(3))).boom);
+  assert.deepEqual([done.s.asks, done.s.askIn], [[], TUNING.askNext]);
 });
 
-test('the next challenge comes soon while it still gives a star', () => {
-  const wait = (stars, stage = level([], { columns: row('cat'), tuning: { ...QUIET, askFirst: 1 } })) => {
-    stage.s.stars = stars;
-    stage.s.ask = { kind: 'ends', letter: 't', text: '', left: 30, time: 45 };
-    assert.ok(stage.submit(ids(stage, flat(3))).boom);
-    return stage.s.askIn;
-  };
-  assert.deepEqual([wait(0), wait(1), wait(2)], [TUNING.askSoon, TUNING.askNext, TUNING.askNext]);
-  const endless = Game.create(ALL, { tuning: QUIET });
-  endless.s.columns = level([], { columns: row('cat') }).s.columns;
-  assert.equal(wait(0, endless), TUNING.askNext);
-});
-
-test('a challenge for points counts what the word sets off', () => {
-  const columns = () => [['c', 'x', 'x'], [['a', { power: 'bomb' }], 'x', 'x'], ['t', 'x', 'x']];
-  const points = level([], { columns: columns() });
-  const shown = points.submit(ids(points, flat(3))).points;
-  for (const [n, boom] of [[shown, true], [shown + 1, false]]) {
-    const game = level([], { columns: columns() });
-    game.s.ask = { kind: 'points', n, text: '', left: 30, time: 45 };
-    assert.equal(Boolean(game.submit(ids(game, flat(3))).boom), boom, `${n} points`);
+test('a challenge for points counts what the word sets off, and so does one to clear letters', () => {
+  const columns = [['c', 'x', 'x'], [['a', { power: 'bomb' }], 'x', 'x'], ['t', 'x', 'x']];
+  const shown = level([], { columns });
+  const { points, gone } = shown.submit(ids(shown, flat(3)));
+  assert.ok(gone.length > 3);
+  for (const [ask, isDone] of [[`points ${points}`, true], [`points ${points + 1}`, false], [`clear ${gone.length}`, true], [`clear ${gone.length + 1}`, false]]) {
+    const game = level([], { columns, asks: [ask] });
+    assert.equal(game.preview(ids(game, flat(3))).done.length, Number(isDone), ask);
+    assert.equal(Boolean(game.submit(ids(game, flat(3))).boom), isDone, ask);
   }
 });
 
-test('a challenge to set off a power counts one that another blast sets off', () => {
+test('a challenge to use a power counts every one, also those that another blast sets off', () => {
   const column = ['x', 'x', 'x'];
-  for (const [power, boom] of [['bomb', true], ['bolt', true], ['honey', false]]) {
-    const game = level([], { columns: [['c', 'x', 'x'], ['a', 'x', 'x'], [['t', { power: 'bolt' }], 'x', ['x', { power: 'bomb' }]], column, column] });
-    game.s.ask = { kind: 'power', power, text: '', left: 30, time: 45 };
-    assert.equal(Boolean(game.submit(ids(game, flat(3))).boom), boom, power);
+  for (const [power, n] of [['bomb', 2], ['bolt', 1], ['honey', 0]]) {
+    const columns = [['c', 'x', 'x'], ['a', 'x', 'x'], [['t', { power: 'bolt' }], ['x', { power: 'bomb' }], ['x', { power: 'bomb' }]], column, column];
+    const game = level([], { columns, asks: [`power ${power} 2`] });
+    assert.equal(game.preview(ids(game, flat(3))).asks[0], n, power);
+    assert.deepEqual([Boolean(game.submit(ids(game, flat(3))).boom), game.s.asks[0].have], [n === 2, n], power);
   }
 });
 
-test('the golden letter is replaced when it goes, and only used up in a word', () => {
-  const game = level([], { columns: row('cats') });
-  const { id } = game.tileAt(3, 0);
-  game.s.ask = { kind: 'gold', id, text: '', left: 30, time: 45 };
-  game.tileAt(3, 0).gold = true;
-  assert.equal(game.preview(ids(game, flat(3))).met, false);
-  assert.equal(game.preview(ids(game, flat(4))).met, true);
-  game.s.columns[3] = [];
-  run(game, 0.1);
-  assert.equal(game.tiles().filter(({ tile }) => tile.gold).length, 1);
+test('while a challenge wants golden letters there is always one, until it is done', () => {
+  const game = level([], { columns: [...row('cats'), ['x', 'x'], ['x', 'x'], ['x', 'x']], asks: ['gold 2'] });
+  const golden = () => game.tiles().filter(({ tile }) => tile.gold);
+  for (const have of [1, 2]) {
+    const gilded = run(game, 0.1).filter(({ type }) => type === 'gild');
+    assert.deepEqual([gilded.length, golden().length, golden()[0].tile.id], [1, 1, gilded[0]?.id]);
+    for (const { tile } of game.tiles()) delete tile.gold;
+    game.s.columns = level([], { columns: [...row('cats'), ['x'], ['x'], ['x']] }).s.columns.map((column) => column.map((tile) => ({ ...tile, id: tile.id + have * 1000 })));
+    game.tileAt(3, 0).gold = true;
+    assert.deepEqual([game.preview(ids(game, flat(3))).asks, game.preview(ids(game, flat(4))).asks], [[0], [1]]);
+    game.submit(ids(game, flat(4)));
+    assert.equal(game.s.asks[0].have, have);
+  }
+  assert.equal(run(game, 0.5).filter(({ type }) => type === 'gild').length, 0);
 });
 
-test('three quick words in a row', () => {
+test('a few quick words in a row', () => {
   const go = (wait) => {
-    const game = level([], { columns: [['c', 'c', 'c'], ['a', 'a', 'a'], ['t', 't', 't']] });
-    game.s.ask = { kind: 'quick', n: 3, seconds: 12, since: 0, text: '', left: 45, time: 45 };
+    const game = level([], { columns: [['c', 'c', 'c'], ['a', 'a', 'a'], ['t', 't', 't']], asks: ['quick 3 12'] });
     return [0, 1, 2].map(() => {
       const { boom } = game.submit(ids(game, flat(3)));
       run(game, wait);
@@ -789,9 +833,45 @@ test('three quick words in a row', () => {
   assert.deepEqual(go(8), [false, false, false]);
 });
 
+test('a challenge for the score is done by a word, by lightning, or by the letters left after a win', () => {
+  const full = Array.from({ length: COLS }, () => ['x', 'x', 'x', 'x']);
+  const worth = 10 * (VALUES.c + VALUES.a + VALUES.t);
+  const columns = [['c', 'x', 'x', 'x'], ['a', 'x', 'x', 'x'], ['t', 'x', 'x', 'x'], ...full.slice(3)];
+  const word = level([], { columns, asks: [`score ${worth}`, 'length 9'] });
+  assert.deepEqual(word.preview(ids(word, flat(3))).done, [0]);
+  assert.ok(word.submit(ids(word, flat(3))).boom);
+  assert.deepEqual(word.stars, [false, true, false]);
+
+  const storm = level([], { columns: full, asks: ['length 9', `score ${4 * TUNING.blastPoints}`] });
+  storm.blast('storm', { spots: storm.tiles().slice(0, 3) });
+  assert.deepEqual([storm.s.asks[1].have, storm.stars], [3 * TUNING.blastPoints, [false, false, false]]);
+  storm.events = [];
+  storm.blast('storm', { spots: storm.tiles().slice(0, 1) });
+  assert.deepEqual(storm.events.map(({ type, why }) => why ?? type), ['storm', 'done', 'challenge'], 'with a boom of its own');
+  assert.deepEqual(storm.stars, [false, false, true]);
+
+  for (const [more, isEarned] of [[0, true], [1, false]]) {
+    const left = columns.flat().length - 3;
+    const won = level([], { columns, goal: { type: 'words', need: 1 }, asks: [`score ${worth + left * 40 + more}`, 'length 9'] });
+    won.submit(ids(won, flat(3)));
+    assert.deepEqual([won.s.won, won.stars], [true, [true, isEarned, false]]);
+    won.finale();
+    assert.deepEqual(won.stars, [true, isEarned, false], 'and it stays that way');
+  }
+});
+
+test('a level in progress is kept with its challenges, but not one from before they were fixed', () => {
+  const game = level([], { columns: [...row('cat'), ['x'], ['x']], asks: ['ends t 3', 'length 7'] });
+  game.submit(ids(game, flat(3)));
+  const saved = JSON.parse(JSON.stringify(game.s));
+  assert.deepEqual(Game.restore(ALL, saved).s.asks, game.s.asks);
+  const { asks, ...old } = saved;
+  assert.equal(Game.restore(ALL, { ...old, stars: 1, ask: null }), null);
+});
+
 test('topics hold only words from our list, and enough of them', () => {
-  for (const [name, { ask, words }] of Object.entries(TOPICS)) {
-    assert.ok(ask.length <= 26 && words.size > 100, name);
+  for (const [name, { ask, many, words }] of Object.entries(TOPICS)) {
+    assert.ok(ask.length <= 26 && many.length <= 20 && words.size > 100, name);
     for (const word of words) assert.ok(ALL.has(word), `${word} in ${name}`);
   }
   const { animal, food, color, body } = TOPICS;
@@ -806,15 +886,15 @@ test('every level is a mixture that goes together and can be done', () => {
   let before = '';
   for (let n = 1; n <= LEVEL_COUNT; n++) {
     const stage = levelAt(n);
-    const { goal, perks, pace } = stage;
+    const { goal, asks, perks, pace } = stage;
     const what = `level ${n}: ${goal.type} ${perks}`;
     perks.forEach((perk, i) => {
       used.add(perk.split(':')[0]);
       assert.ok(perks.every((other, k) => k === i || goTogether(perk, other)), what);
     });
     assert.ok(perks.length <= 4 && (n === 1 || perks.length), what);
-    assert.ok(goal.type in GOALS && (goal.need > 0 || goal.word || goal.cells.length >= 5), what);
-    assert.ok(pace >= 0.45 && pace <= 3.3, `${what}: ${pace}`);
+    assert.ok(goal.type in GOALS && (goal.need > 0 || goal.words?.length || goal.cells.length >= 5), what);
+    assert.ok(pace >= 0.4 && pace <= 3.3, `${what}: ${pace}`);
     if (perks.includes('turns')) assert.ok(stage.perWord >= 2 && stage.perWord <= 8, what);
     if (perks.includes('sunset')) assert.ok(stage.sun >= 45, `${what}: ${stage.sun}`);
     assert.notEqual(`${goal.type} ${perks}`, before, what);
@@ -822,10 +902,25 @@ test('every level is a mixture that goes together and can be done', () => {
 
     const game = Game.create(ALL, { seed: n, stage });
     const { missing, only, min, powers } = game.rules;
-    if (goal.type === 'spell') assert.ok([...goal.word].every((ch) => !missing.includes(ch) && (!only || only.includes(ch))), what);
+    const comes = (letters) => [...letters].every((ch) => !missing.includes(ch) && (!only || only.includes(ch)));
+    if (goal.type === 'spell') assert.ok(comes(goal.words.join('')) && new Set(goal.words).size === goal.words.length, what);
     if (goal.type === 'long') assert.ok(goal.size > min || n < 10, what);
     if (goal.type === 'powers') assert.ok(powers, what);
     if (goal.type === 'hold') assert.ok(!perks.includes('turns'), what);
+
+    // Two challenges that differ, can be done here, and can be read at a glance.
+    assert.equal(asks.length, 2, what);
+    assert.notEqual(asks[0].kind, asks[1].kind, what);
+    for (const ask of asks) {
+      const text = challengeText(ask);
+      assert.ok(ask.need >= 1 && text.length <= 32 && !/undefined|NaN/.test(text), `${what}: ${text}`);
+      assert.ok(comes(ask.letter ?? ask.chunk ?? ''), `${what}: ${text}`);
+      if (ask.kind === 'length') assert.ok(ask.n > min, `${what}: ${text}`);
+      if (ask.kind === 'power') assert.ok(powers, `${what}: ${text}`);
+      if (ask.kind === 'score') assert.notEqual(goal.type, 'score', what);
+      if (ask.kind === 'quick') assert.ok(min === 3 && !['turns', 'odd', 'even', 'backwards', 'must'].some((id) => perks.join().includes(id)), `${what}: ${text}`);
+    }
+    assert.ok(goalText(goal).length <= (goal.type === 'spell' ? 90 : 31), `${what}: ${goalText(goal)}`);
     run(game, 6);
     assert.ok(game.words({ limit: 3 }).length || game.count < 20, `${what}: nothing to spell`);
     assert.ok(Game.restore(ALL, JSON.parse(JSON.stringify(game.s))), `${what}: cannot be saved`);
@@ -861,9 +956,10 @@ test('any mixture of perks and goals can be played without breaking', () => {
   const random = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 2 ** 32; };
   const one = (list) => list[Math.floor(random() * list.length)];
   const goals = [
-    { type: 'words', need: 20 }, { type: 'long', need: 5, size: 5 }, { type: 'score', need: 5000 }, { type: 'spell', word: 'stinger' },
+    { type: 'words', need: 20 }, { type: 'long', need: 5, size: 5 }, { type: 'score', need: 5000 }, { type: 'spell', words: ['stinger', 'hive'] },
     { type: 'powers', need: 6 }, { type: 'wax', cells: ['10', '21', '32', '51'] }, { type: 'babies', need: 3 }, { type: 'hold', need: 90 },
   ];
+  const tests = ['ends t 2', 'length 5 3', 'topic animal 2', 'gold 3', 'quick 3 15', 'score 900', 'clear 12', 'power honey 2', 'points 200', 'double 2', 'without e 4 2'];
   for (let round = 0; round < 64; round++) {
     const perks = [Object.keys(PERKS)[round]];
     for (let i = 0; i < 9 && perks.length < 4; i++) {
@@ -872,7 +968,8 @@ test('any mixture of perks and goals can be played without breaking', () => {
     }
     const lettered = perks.map((perk) => (PERKS[perk].letters ? `${perk}:${one([...PERKS[perk].letters])}` : perk));
     const what = `${one(goals).type} ${lettered}`;
-    let game = Game.create(ALL, { seed: round, stage: levelLike(lettered, { goal: goals[round % goals.length], pace: 0.8 + random(), n: 1 + round * 2 }) });
+    const asks = [one(tests), one(tests)].map(parseChallenge);
+    let game = Game.create(ALL, { seed: round, stage: levelLike(lettered, { goal: goals[round % goals.length], asks, pace: 0.8 + random(), n: 1 + round * 2 }) });
     let path = [];
     let next = 2;
     for (let step = 0; step < 30 * 70 && !game.s.over; step++) {
@@ -894,7 +991,9 @@ test('any mixture of perks and goals can be played without breaking', () => {
       if (path.length) {
         const before = game.count;
         const result = game.submit(random() < 0.8 ? path.whole : path);
-        if (result.ok) assert.equal(game.count, before - result.gone.length, what);
+        // The points of one boom may do a challenge for the score, which brings another.
+        const more = game.events.filter(({ type }) => type === 'blast').flatMap(({ gone }) => gone).length;
+        if (result.ok) assert.equal(game.count, before - result.gone.length - more, what);
         path = [];
         next = game.s.time + 1 + random() * 3;
       } else {

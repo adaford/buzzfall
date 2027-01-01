@@ -10,10 +10,11 @@ const words = (text) => new Set(text.match(/[a-z]+\+?/g).flatMap((word) => {
   return [one, one + (/(s|x|z|ch|sh)$/.test(one) ? 'es' : 's')];
 }));
 
-/** What a challenge can ask for by meaning: { ask: what the player reads, words: a Set }. */
+/** What a challenge can ask for by meaning. `ask` is for one of them, and `many` for more. */
 export const TOPICS = {
   animal: {
     ask: 'Spell an animal',
+    many: 'animals',
     words: words(`
 alligator+amebas amoeba+amoebae amphibian+anchovy+animal+ant+anteater+antelope+ape+armadillo+asp+baboon+badger+
 barnacle+bass+bat+beagle+bear+beast+beaver+bedbug+bee+beetle+biped+bird+birdie+bison+blackbird+bloodhound+
@@ -48,6 +49,7 @@ wildcat+wildlife wolf wolves woodchuck+woodpecker+worm+wren+yak+yearling+yeti+ze
   },
   food: {
     ask: 'Spell a food or drink',
+    many: 'foods or drinks',
     words: words(`
 acai acorn+alcohol+ale+almond+anchovy+appetiser+appetizer+apple+apricot+artichoke+asparagus avocado+bacon bagel+
 bake baloney balsamic banana+barbecue+barbeque+barley basil bass+batter+bean+beef+beer+beet+berry+beverage+
@@ -92,6 +94,7 @@ yeast+yoghurt+yogurt yolk+zest zucchini+
   },
   body: {
     ask: 'Spell a body part',
+    many: 'body parts',
     words: words(`
 abdomen+ankle+antenna+antennae antler+aorta+appendices appendix+arch+arm+armpit+artery+back+backbone+backside+
 bangs beak+beard+behind+belly+bicep+bill+birthmark+bladder+blood bod body+bottom+bowel+braid+brain+brow+bun+
@@ -113,6 +116,7 @@ wrist+
   },
   clothes: {
     ask: 'Spell something to wear',
+    many: 'things to wear',
     words: words(`
 accessory+apparel+apron+armor+armour+attire+backpack+badge+band+bandage+bandana+bandanna+barrette+bathrobe+bead+
 bedclothes belt+beret+bib+bikini+blazer+blindfold+blouse+blush+boa+bodice+bodysuit+bonnet+boot+bootees bootie+
@@ -140,6 +144,7 @@ woollens wrap+wristband+wristwatch+zipper+
   },
   color: {
     ask: 'Spell a color',
+    many: 'colors',
     words: words(`
 almond amber amethyst apricot aqua aquamarine ash auburn avocado azure beige berry black+blackberry blond+blonde
 blue+bluebell bluish blush brass brick bronze+brown+brownish brunette bubblegum buff butter butterscotch camel
@@ -157,6 +162,7 @@ topaz tulip turquoise+vanilla violet+walnut watermelon wheat white+whitish wine 
   },
   number: {
     ask: 'Spell a number',
+    many: 'numbers',
     words: words(`
 bazillion billion+billionth+couple+double+dozen+duo+eight+eighteen+eighteenth+eighth+eightieth+eighty+eleven
 eleventh+fifteen fifteenth+fifth+fiftieth fifty+first+five+fortieth forty+four+fourteen+fourteenth+fourth+
@@ -169,6 +175,7 @@ twelfth+twelve twentieth+twenty+two+zero+zeroes zillion+
   },
   plant: {
     ask: 'Spell a tree or plant',
+    many: 'trees or plants',
     words: words(`
 acai algae almond+aloe apple+apricot+artichoke+ash+asparagus aspen+avocado+azalea+bamboo+banana+barley basil bay
 bean+beanstalk+beech+beet+berry+birch+blackberry+bloom+blossom+bluebell+blueberry+bluegrass broccoli broom
@@ -193,6 +200,7 @@ vegetation veggie+vine+violet+walnut+watermelon+weed+wheat willow+yam+zucchini+
   },
   family: {
     ask: 'Spell a family member',
+    many: 'family members',
     words: words(`
 ancestor+aunt+auntie+aunty babe+baby+boy+bride+bridegroom+bro+brother+child children clan+cousin+dad+daddy+
 daughter+descendant+descendent elder+father+fiance+fiancee+folk+forefather+girl+godchild godchildren godfather+
@@ -206,6 +214,7 @@ youngster+
   },
   job: {
     ask: 'Spell a job',
+    many: 'jobs',
     words: words(`
 abbot+accountant+accounting acrobat+acting actor+actress+admiral+adventurer+adviser+advisor+agent+aide+airman
 ambassador+analyst+anchor+angler+announcer+apprentice+arbitrator+archbishop+archeologist archer+architect+army+
@@ -260,6 +269,7 @@ watchman+weaver+welder+whaler+wholesaler+woodsman+worker+wrangler+wrestler+write
   },
   vehicle: {
     ask: 'Spell a way to travel',
+    many: 'ways to travel',
     words: words(`
 aeroplane+aircraft airline+airliner+airplane+amble+ambling ambulance+ark+auto+automobile+aviation backpacking
 balloon+barge+barque battleship+beetle+bicycle+bicycling bike+biking biplane+blimp+boat+boating bobsled+

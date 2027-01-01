@@ -9,7 +9,7 @@
 // level from the map has a goal to reach and perks that bend these rules:
 // `game.rules` is what perks.js makes of them.
 
-import { pickChallenge, isMet } from './challenges.js';
+import { doesFor, isAbout, kinds, pickChallenge } from './challenges.js';
 import { GOALS } from './goals.js';
 import { HAPPENINGS } from './happenings.js';
 import { COLS, ROWS, CELLS, apart, around, dropHeight, lines, touching, within } from './hex.js';
@@ -17,7 +17,7 @@ import { DUOS, JOKER, affinity, isLetters, pickLetter, worth } from './letters.j
 import { findWords } from './lexicon.js';
 import { PERKS, rulesFor } from './perks.js';
 
-/** Word length -> the charge its last letter keeps. Longest rule first. */
+/** Word length -> the power it gives to a letter nearby. Longest rule first. */
 export const POWERS = [
   { from: 7, power: 'queen' },
   { from: 6, power: 'bolt' },
@@ -40,7 +40,7 @@ export const TUNING = {
   goal: (level) => 18 + 4 * level,
   // On a level of the map the bees keep one pace, but after this many seconds
   // they slowly speed up, so that it cannot go on for ever.
-  restless: 150,
+  restless: 330,
   // Below this many letters, or with no word left to find, the bees hurry, so
   // nobody has to wait or hunt in vain.
   lowTiles: 24,
@@ -56,13 +56,10 @@ export const TUNING = {
   // warning is a little tighter.
   graceRefill: 0.25,
   blastPoints: 40,
-  // How much of the hive a completed challenge blows up, and the seconds until
-  // the next one. It comes sooner while a level still has a star to give for it,
-  // or whoever plays fast would win before there was a second one.
-  boom: 0.65,
+  boom: 0.65, // how much of the hive a completed challenge blows up
+  // Seconds until the endless game brings its first challenge, and the next.
   askFirst: 5,
   askNext: 12,
-  askSoon: 3,
   helpAt: 0.7, // how full the hive is when help comes for someone who keeps losing
   stuck: 1, // seconds without anything to spell before the hive is shuffled
   tick: 22, // seconds to use a ticking letter
@@ -83,6 +80,8 @@ const honeyTimes = (honeys) => Math.max(1, honeys * 2);
 /** Can this be part of a word? */
 const isUsable = (tile) => !tile.what && !tile.ice;
 const isWild = (tile) => tile.power === 'queen' || tile.ch === JOKER;
+/** What a letter scores that is left when a level is won. */
+const leftover = ({ power }) => (power ? 200 : 40);
 const total = (n) => Array.from({ length: n }, (_, i) => i);
 
 /** Everything that came after the first version, so that older saves have it. */
@@ -91,10 +90,9 @@ const newer = () => ({
   stage: null, // the level of the map being played, from levels.js
   goal: null, // how far along its goal is
   won: false,
-  ask: null, // the challenge on offer
+  asks: [], // challenges: the two of the level, or the one the endless game has on offer
   askIn: TUNING.askFirst,
-  asked: [], // the kinds of the last few
-  stars: 0, // challenges done
+  asked: [], // the kinds of the last few it offered
   clocks: {}, // seconds until the next of each happening
   owed: 0, // letters on their way whatever the pace
   frozen: 0, // seconds the bees stay away
@@ -155,6 +153,7 @@ export class Game {
     s.daylight = rules.sunset ? stage.sun : 0;
     game.#fill();
     if (stage) {
+      s.asks = (stage.asks ?? []).map((ask) => ({ ...ask, have: 0, done: false }));
       s.goal = { ...structuredClone(stage.goal), have: 0 };
       GOALS[s.goal.type].start?.(s.goal);
       if (s.goal.type === 'babies') game.#placeBaby();
@@ -163,8 +162,12 @@ export class Game {
   }
 
   /** Rebuild a saved game, or return null if the save is not usable. */
-  static restore(lexicon, state, tuning = TUNING) {
-    if (!isValidState(state)) return null;
+  static restore(lexicon, saved, tuning = TUNING) {
+    if (!isValidState(saved)) return null;
+    // Before the challenges of a level were fixed there was one at a time, `ask`.
+    const { ask, stars, ...state } = saved;
+    if (state.stage && stars !== undefined) return null; // that level has changed
+    if (ask) state.asks = [{ ...ask, need: 1, have: 0 }];
     return new Game(lexicon, Object.assign(newer(), state), tuning);
   }
 
@@ -251,6 +254,11 @@ export class Game {
     return tile.y - row < 0.45;
   }
 
+  /** A letter with nothing special about it yet. */
+  isPlain({ tile }) {
+    return isUsable(tile) && !isWild(tile) && !tile.power && !tile.gold && !tile.hidden;
+  }
+
   /** Can the finger pick it? */
   canPick(id) {
     const spot = this.find(id);
@@ -286,15 +294,17 @@ export class Game {
     return [...this.tiles().map(({ tile }) => tile.ch), ...this.s.bees.map((bee) => bee.ch)];
   }
 
-  /** Letters the goal or the challenge asks for come a little more often. */
+  /** Letters the goal or a challenge asks for come more often, above all when there is none. */
   #wishes(inPlay) {
-    const { rules, s } = this;
+    const { rules } = this;
     const more = { ...rules.more };
     const favour = (letter, times) => { more[letter] = (more[letter] ?? 1) * times; };
     for (const letter of new Set(this.wanted)) {
       favour(letter, inPlay.includes(letter) ? 1.6 : 5);
     }
-    if (s.ask?.letter) favour(s.ask.letter, 1.8);
+    for (const { letter, chunk = '' } of this.#open()) {
+      for (const ch of letter ?? chunk) favour(ch, inPlay.includes(ch) ? 1.4 : 4);
+    }
     return { ...rules, more, help: rules.min >= 5 ? 1 : rules.min === 4 ? 0.8 : 0.6 };
   }
 
@@ -391,16 +401,16 @@ export class Game {
   /** The letters that can be used, as a graph for findWords. `plain` leaves out wild ones. */
   graph(plain) {
     const cells = [];
-    const index = new Map();
+    const index = Array(CELLS).fill(-1);
     for (const { tile, col, row } of this.tiles()) {
       if (!isUsable(tile) || (plain && isWild(tile))) continue;
-      index.set(`${col},${row}`, cells.length);
+      index[col * ROWS + row] = cells.length;
       cells.push({ id: tile.id, letters: isWild(tile) ? null : tile.ch, links: [], col, row });
     }
     for (const cell of cells) {
       for (const [c, r] of around(cell.col, cell.row)) {
-        const link = index.get(`${c},${r}`);
-        if (link !== undefined) cell.links.push(link);
+        const link = index[c * ROWS + r];
+        if (link !== -1) cell.links.push(link);
       }
     }
     return cells;
@@ -483,7 +493,9 @@ export class Game {
 
   /**
    * What a dragged path spells and what it would earn, without playing it.
-   * When it is no word, `why` says so in a few words for the player.
+   * `asks` is how much it does for each challenge, and `done` lists the ones it
+   * would complete. When it is no word, `why` says so in a few words for the
+   * player.
    * @param {number[]} path tile ids in the order they were touched
    */
   preview(path) {
@@ -509,8 +521,7 @@ export class Game {
       power: rules.powers ? powerFor(length + rules.sooner) : null,
     };
     const counts = (word) => !this.#objection(word);
-    const meets = (word) => Boolean(s.ask) && isMet(s.ask, { ...play, text: word }, this);
-    play.text = this.#wildWord(spelled, counts, meets) ?? this.lexicon.match(spelled, counts);
+    play.text = this.#wildWord(spelled, counts) ?? this.lexicon.match(spelled, counts);
     if (!play.text) {
       const known = this.lexicon.match(spelled);
       if (known) return fail(this.#objection(known));
@@ -519,17 +530,30 @@ export class Game {
     let at = 0;
     play.letters = spelled.map((part) => play.text.slice(at, (at += part ? part.length : 1)));
     if (rules.backwards) play.letters.reverse();
-    play.met = meets(play.text);
+    if (this.#open().some((ask) => isAbout(ask) === 'blasts')) {
+      const chain = this.#reach(play);
+      play.gone = [...chain.gone.values()];
+      play.total = this.#worth(play, chain).points;
+    }
+    play.asks = s.asks.map((ask) => (ask.done ? 0 : doesFor(ask, play, this)));
+    play.done = total(s.asks.length).filter((i) => play.asks[i] && s.asks[i].have + play.asks[i] >= s.asks[i].need);
     return play;
   }
 
+  /** Challenges that are still to be done. */
+  #open() {
+    return this.s.asks.filter(({ done }) => !done);
+  }
+
   /**
-   * Which word a wild tile makes: one that does the challenge or fills a place
-   * in the word to collect, best of all both. Null when no word does either.
+   * Which word a wild tile makes: one that helps with a challenge or fills a
+   * place in the word to collect, best of all both. Null when no word does either.
    */
-  #wildWord(spelled, counts, meets) {
+  #wildWord(spelled, counts) {
     if (!spelled.includes(null)) return null;
     const { wanted } = this;
+    const asks = this.#open().filter((ask) => isAbout(ask) === 'letters');
+    const meets = (word) => asks.some((ask) => doesFor(ask, { text: word }, this));
     const helps = (word) => {
       let at = 0;
       return this.lexicon.suggests(word) && spelled.some((part) => {
@@ -539,7 +563,55 @@ export class Game {
       });
     };
     const find = (...tests) => this.lexicon.match(spelled, (word) => counts(word) && tests.every((test) => test(word)));
-    return (this.s.ask && ((wanted.length && find(meets, helps)) || find(meets))) || (wanted.length && find(helps)) || null;
+    return (asks.length && ((wanted.length && find(meets, helps)) || find(meets))) || (wanted.length && find(helps)) || null;
+  }
+
+  /** How many words in a row have come quickly, with one made now. */
+  #streak() {
+    const { s } = this;
+    return s.time - (s.times.at(-1) ?? -9) < 5 ? s.run + 1 : 1;
+  }
+
+  /** All that a word takes along: blasts set each other off, and what sits beside it breaks. */
+  #reach({ spots, text }) {
+    const { rules } = this;
+    const chain = this.#chain();
+    spots.forEach((spot, i) => chain.take(spot, i * 0.035, 'word', 0.05));
+    if (rules.vowelBlast && 'aeiou'.includes(text[0])) chain.setOff('bomb', spots[0], 0.1);
+    if (rules.doubleBlast && /(.)\1/.test(text)) chain.setOff('bomb', spots[Math.floor(spots.length / 2)], 0.1);
+    if (rules.streak && this.#streak() % 3 === 0) chain.setOff('bolt', spots.at(-1), 0.15);
+    chain.run();
+    for (const { col, row } of spots) {
+      for (const beside of this.near(col, row)) {
+        const { what } = beside.tile;
+        if (what === 'rock' || what === 'goo') chain.take(beside, 0.12, 'crack');
+      }
+    }
+    return chain;
+  }
+
+  /** What a word earns with everything that goes along. */
+  #worth(play, { gone, honeys }) {
+    const extra = [...gone.values()].filter(({ cause }) => cause !== 'word').length;
+    const times = honeyTimes(honeys);
+    return { extra, times, points: play.points * times + extra * this.tuning.blastPoints };
+  }
+
+  /**
+   * The letter that gets the power of a long word: one that touches the word if
+   * there is any, and the nearest to its end of those. Null when none is left.
+   */
+  #heir(spots, gone) {
+    const last = spots.at(-1);
+    let best = null;
+    for (const spot of this.tiles()) {
+      const { tile, row } = spot;
+      if (gone.has(tile.id) || !this.isPlain(spot) || !this.isSettled(tile, row)) continue;
+      const fromWord = Math.min(...spots.map((other) => apart(spot, other)));
+      const far = fromWord * 99 + apart(spot, last) + worth(tile.ch) / 99; // of two as near, the handier letter
+      if (!best || far < best.far) best = { ...spot, far };
+    }
+    return best;
   }
 
   /** Play a path. Returns the preview, plus what happened when it was a word. */
@@ -554,72 +626,55 @@ export class Game {
       }
       return play;
     }
-    const { spots } = play;
-    const first = spots[0];
-    const last = spots[spots.length - 1];
-    const keeper = play.power ? last.tile : null;
-    s.run = s.time - (s.times.at(-1) ?? -9) < 5 ? s.run + 1 : 1;
+    const { spots, power } = play;
+    const chain = this.#reach(play);
+    s.run = play.streak = this.#streak();
     s.times = [...s.times, s.time].slice(-6);
     s.words++;
     s.last = play.text;
-    play.streak = s.run; // how many words in a row have come quickly
 
-    // Work out everything that goes, letting blasts set each other off.
-    const chain = this.#chain();
-    spots.forEach((spot, i) => chain.take(spot, i * 0.035, 'word', 0.05));
-    if (rules.vowelBlast && 'aeiou'.includes(play.text[0])) chain.setOff('bomb', first, 0.1);
-    if (rules.doubleBlast && /(.)\1/.test(play.text)) chain.setOff('bomb', spots[Math.floor(spots.length / 2)], 0.1);
-    if (rules.streak && s.run % 3 === 0) chain.setOff('bolt', last, 0.15);
-    chain.run();
-
-    // Whatever sits beside the word thaws or breaks.
     const thawed = [];
-    for (const spot of spots) {
-      for (const beside of this.near(spot.col, spot.row)) {
-        const { tile } = beside;
-        if (chain.gone.has(tile.id)) continue;
-        if (tile.ice) { delete tile.ice; thawed.push(beside); }
-        if (tile.what === 'rock' || tile.what === 'goo') chain.take(beside, 0.12, 'crack');
+    for (const { col, row } of spots) {
+      for (const beside of this.near(col, row)) {
+        if (!beside.tile.ice || chain.gone.has(beside.tile.id)) continue;
+        delete beside.tile.ice;
+        thawed.push(beside);
       }
     }
 
-    // Points and powers are judged as the player sees them, with all that the word set off.
-    if (s.ask?.kind === 'points' && !play.met) {
-      const others = [...chain.gone.values()].filter(({ cause }) => cause !== 'word').length;
-      play.met = play.points * honeyTimes(chain.honeys) + others * tuning.blastPoints >= s.ask.n;
-    }
-    if (s.ask?.kind === 'power' && !play.met) play.met = chain.blasts.some(({ power }) => power === s.ask.power);
-    const boom = play.met ? this.#boom(chain, last) : null;
+    // The word goes, all of it, and a letter nearby gets the power. No blast
+    // takes that one. With none left, the next bee brings the power.
+    const heir = power && this.#heir(spots, chain.gone);
+    if (heir) chain.gone.set(heir.tile.id, null);
+    s.asks.forEach((ask, i) => {
+      ask.have = Math.min(ask.need, ask.have + play.asks[i]);
+      if (play.done.includes(i)) ask.done = true;
+    });
+    const boom = play.done.length ? this.#boom(chain, spots.at(-1)) : null;
+    if (heir) {
+      chain.gone.delete(heir.tile.id);
+      for (const key of ['tick', 'fickle']) delete heir.tile[key];
+      heir.tile.power = power;
+    } else if (power) this.gift(power);
+    if (power) s.made[power]++;
 
-    // The word's last letter stays behind, charged.
-    if (keeper) {
-      chain.gone.delete(keeper.id);
-      for (const key of ['tick', 'fickle', 'hidden', 'gold']) delete keeper[key];
-      if (isWild(keeper)) keeper.ch = play.letters.at(-1).replace(/^q$/, 'qu'); // there is no tile for a lone Q
-      keeper.power = play.power;
-      s.made[play.power]++;
-    }
-    const { gone, extra } = this.#clear(chain);
-    const times = honeyTimes(chain.honeys);
-    const points = play.points * times + extra * tuning.blastPoints;
-    this.#score(points);
+    const worth = this.#worth(play, chain);
+    const gone = this.#clear(chain);
+    this.#score(worth.points);
     s.letters += gone.length;
-    if (!s.best || points > s.best.points) s.best = { word: play.text, points };
+    if (!s.best || worth.points > s.best.points) s.best = { word: play.text, points: worth.points };
     if (play.text.length > s.longest.length) s.longest = play.text;
 
     const result = {
       ...play,
-      points,
-      times,
-      extra,
+      ...worth,
       blasts: chain.blasts,
       gone,
       thawed,
       boom,
-      keeper: keeper && { id: keeper.id, col: last.col, row: last.row, power: play.power },
-      emptied: this.count === 0 || (keeper !== null && this.count === 1),
+      charged: heir ? heir.tile.id : null, // the letter that got the power
       levels: 0,
-      filled: [], // places of the goal's word that this one filled
+      filled: [], // places of the goal's words that this one filled
     };
     if (play.length >= 5 && rules.freeze && !this.#needsLetters()) {
       s.frozen = rules.freeze;
@@ -627,15 +682,13 @@ export class Game {
     }
     if (rules.rhythm === 'turns') s.owed += s.stage.perWord ?? 4;
 
-    if (s.goal) {
-      this.#onGoal('onWord', result);
-      // The cell under a charged letter has been spelled over too.
-      this.#onGoal('onClear', spots);
-    } else this.#levelUp(result);
-    if (boom) {
-      s.stars++;
-      this.#dropAsk();
-      s.askIn = s.stage && s.stars < 2 ? tuning.askSoon : tuning.askNext;
+    if (s.goal) this.#onGoal('onWord', result);
+    else {
+      this.#levelUp(result);
+      if (boom) {
+        this.#dropAsk();
+        s.askIn = tuning.askNext;
+      }
     }
     return result;
   }
@@ -739,7 +792,7 @@ export class Game {
     });
     const list = [...gone.values()];
     if (s.goal) this.#onGoal('onClear', list);
-    return { gone: list, extra: list.filter(({ cause }) => cause !== 'word').length };
+    return list;
   }
 
   /** A blast that no word asked for, such as lightning in a storm. */
@@ -749,7 +802,7 @@ export class Game {
     for (const { power, ...at } of powers) chain.setOff(power, at, 0);
     chain.run();
     if (boom) this.#boom(chain, boom);
-    const { gone } = this.#clear(chain);
+    const gone = this.#clear(chain);
     const points = gone.length * this.tuning.blastPoints;
     this.emit({ type: 'blast', why, gone, blasts: chain.blasts, points });
     this.#score(points);
@@ -801,8 +854,26 @@ export class Game {
   // ----------------------------------------------------------------- goals
 
   #score(points) {
-    this.s.score += points;
-    if (this.s.goal) this.#onGoal('onScore', this.s.score);
+    const { s } = this;
+    s.score += points;
+    if (s.goal) this.#onGoal('onScore', s.score);
+    s.asks.forEach((ask, i) => {
+      if (ask.kind !== 'score' || ask.done) return;
+      ask.have = Math.min(ask.need, s.score);
+      if (ask.have < ask.need || s.over) return;
+      // Not by a word, as that counts as done before its points come in.
+      ask.done = true;
+      this.emit({ type: 'done', i });
+      this.blast('challenge', { boom: { col: 3, row: Math.floor(this.rules.rows / 2) } });
+    });
+  }
+
+  /** Which of the three stars are earned: the one for the goal, and one for each challenge. */
+  get stars() {
+    const { s } = this;
+    // The letters left after a win score too, and may just make the points.
+    const score = s.score + (s.won ? this.tiles().reduce((sum, { tile }) => sum + leftover(tile), 0) : 0);
+    return [s.won, ...s.asks.map(({ kind, done, need }) => done || (s.won && kind === 'score' && score >= need))];
   }
 
   /** Tell the goal what happened, and see whether that was the last of it. */
@@ -829,7 +900,7 @@ export class Game {
   finale() {
     const { s } = this;
     const left = this.tiles().sort((a, b) => b.row - a.row || a.col - b.col)
-      .map((spot) => ({ ...spot, points: spot.tile.power ? 200 : 40 }));
+      .map((spot) => ({ ...spot, points: leftover(spot.tile) }));
     s.score += left.reduce((sum, { points }) => sum + points, 0);
     s.columns = Array.from({ length: COLS }, () => []);
     s.bees = [];
@@ -839,33 +910,40 @@ export class Game {
   // ------------------------------------------------------------ challenges
 
   #dropAsk() {
-    this.s.ask = null;
+    this.s.asks = [];
     for (const { tile } of this.tiles()) delete tile.gold;
   }
 
+  /** The endless game offers a challenge, and takes it back when its time is up. */
   #askNext(dt, path) {
     const { s, tuning } = this;
-    if (!s.ask) {
+    const [ask] = s.asks;
+    if (!ask) {
       s.askIn -= dt;
       if (s.askIn > 0) return;
-      s.ask = pickChallenge(this);
-      if (!s.ask) { s.askIn = 1.5; return; }
-      s.asked = [...s.asked, s.ask.kind].slice(-4);
-      this.emit({ type: 'ask', ask: s.ask });
+      const next = pickChallenge(this);
+      if (!next) { s.askIn = 1.5; return; }
+      s.asks = [next];
+      s.asked = [...s.asked, next.kind].slice(-4);
+      this.emit({ type: 'ask' });
       return;
     }
-    s.ask.left = Math.max(0, s.ask.left - dt);
-    // A golden letter caught in a blast is replaced by another.
-    if (s.ask.kind === 'gold' && !this.tiles().some(({ tile }) => tile.gold)) this.#gild();
-    if (s.ask.left || path.length > 1) return; // not in the middle of a word
-    this.emit({ type: 'expired' });
+    ask.left = Math.max(0, ask.left - dt);
+    if (ask.left || path.length > 1) return; // not in the middle of a word
     this.#dropAsk();
+    this.emit({ type: 'expired' });
     s.askIn = tuning.askNext * 0.6;
   }
 
+  /** While a challenge wants a golden letter there is one: the old one may have gone. */
   #gild() {
-    const plain = this.tiles().filter(({ tile, row }) => isUsable(tile) && !tile.power && !tile.hidden && this.isSettled(tile, row));
-    if (plain.length) this.oneOf(plain).tile.gold = true;
+    const wanted = this.#open().find(({ kind }) => kind === 'gold');
+    if (!wanted || this.tiles().some(({ tile }) => tile.gold)) return;
+    const plain = this.tiles().filter((spot) => this.isPlain(spot));
+    if (!plain.length) return;
+    const { tile } = plain.find((spot) => spot.tile.id === wanted.id) ?? this.oneOf(plain);
+    tile.gold = true;
+    this.emit({ type: 'gild', id: tile.id });
   }
 
   // ---------------------------------------------------------------- time
@@ -890,7 +968,8 @@ export class Game {
     this.#fly(dt);
     this.#unstick(dt, path);
     this.#sendHelp();
-    this.#askNext(dt, path);
+    if (!s.stage) this.#askNext(dt, path);
+    this.#gild();
     if (s.goal) {
       this.#sendHome();
       this.#onGoal('onTime', dt);
@@ -1143,6 +1222,8 @@ function isValidState(s) {
       && (s.gifts === undefined || (Array.isArray(s.gifts) && s.gifts.every((power) => GIFTS.includes(power))))
       && [s.score, s.level, s.cleared, s.grace, s.spawnIn, s.seed, s.nextId].every(Number.isFinite)
       && s.level >= 1
+      && [...(s.asks ?? []), ...(s.ask ? [{ have: 0, need: 1, ...s.ask }] : [])]
+        .every(({ kind, have, need }) => kinds.includes(kind) && Number.isFinite(have) && need > 0)
       && (!s.stage || (s.goal.type in GOALS && Number.isFinite(s.goal.have) && s.goal.need > 0
         && s.stage.n >= 1 && s.stage.pace > 0 && s.stage.perks.every((perk) => perk.split(':')[0] in PERKS)));
   } catch {

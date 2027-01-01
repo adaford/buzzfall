@@ -9,6 +9,7 @@ import { WORLDS } from './worlds.js';
 const SQRT3 = Math.sqrt(3);
 export const LANE = 1.4; // room above the board for the bees, in cells
 const CARRY = 0.62; // size of a letter while a bee is carrying it
+export const SPARK = 0.42; // seconds for the power of a word to reach its letter
 const TAU = Math.PI * 2;
 
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -56,6 +57,7 @@ export class Renderer {
     this.picks = new Map(); // tile id -> age, for letters just added to the word
     this.guided = 0; // letters that the guiding fingertip has reached
     this.slides = new Map(); // tile id -> { dx, dy, age, life }, for letters on the move
+    this.sparks = []; // the power of long words, on its way to a letter
     this.shake = 0;
     this.flash = 0;
     this.flashColor = '#fff';
@@ -208,7 +210,7 @@ export class Renderer {
   /** Words that rise and fade. They shrink if the screen is too narrow for them. */
   float(text, x, y, { size = 26, color = '#fff', life = 1.05, rise = 46, delay = 0, edge = '#4a2505', big = false } = {}) {
     this.ctx.font = `700 ${size}px ${FONT}`;
-    size *= Math.min(1, (this.width - 30) / this.ctx.measureText(text).width);
+    size *= Math.min(1, (this.width * 0.86) / this.ctx.measureText(text).width); // with room for the edge, and to spring
     this.floats.push({ text, x, y, size, color, edge, life, rise, age: -delay, big });
   }
 
@@ -251,16 +253,8 @@ export class Renderer {
       const { x, y } = this.spot(blast);
       this.later(blast.delay, () => this.#blast(blast, x, y));
     }
-    if (play.keeper) {
-      const { id, col, row, power } = play.keeper;
-      const wait = play.spots.length * 0.035 + 0.05;
-      this.bounce.set(id, -wait);
-      this.later(wait, () => {
-        const { x, y } = this.spot({ col, row });
-        this.ring(x, y, GLOW[power], 1.25, { life: 0.5, width: 0.12 });
-        this.burst(x, y, [GLOW[power], '#fff'], 12, { speed: 150, size: 0.11 });
-      });
-    }
+    // Its power flies to the letter nearby that gets it, or up to the bees.
+    if (play.power) this.sparks.push({ id: play.charged, power: play.power, ...end, age: -play.spots.length * 0.035, life: SPARK });
     for (const spot of play.thawed) {
       const { x, y } = this.spot(spot);
       this.later(0.1, () => this.burst(x, y, ['#e8fbff', '#a9e3fb', '#fff'], 10, { speed: 170, size: 0.14 }));
@@ -338,9 +332,9 @@ export class Renderer {
     if (why === 'storm') this.#bolt(x + spread(40), -20, x, y, 0.5);
     this.#goAway(gone, { x, y });
     for (const blast of blasts) this.later(blast.delay, () => this.#blast(blast, this.cellX(blast.col), this.cellY(blast.col, blast.row)));
-    if (why === 'second') {
+    if (why === 'second' || why === 'challenge') {
       this.later(0.4, () => this.#boom(x, y));
-      this.announce('Second chance!', '', { delay: 0.5 });
+      if (why === 'second') this.announce('Second chance!', '', { delay: 0.5 });
     } else this.float(`+${points}`, clamp(x, 60, this.width - 60), y - this.cell, { size: 26, delay: 0.2 });
   }
 
@@ -388,6 +382,16 @@ export class Renderer {
   /** The letter turns over like a card. */
   flip(id) {
     this.flips.set(id, 0);
+  }
+
+  /** A letter has turned golden. */
+  onGild(id, game) {
+    const { tile, col, row } = game.find(id);
+    if (!game.isSettled(tile, row)) return; // it is still coming in
+    const { x, y } = this.spot({ col, row });
+    this.bounce.set(id, 0);
+    this.ring(x, y, '#ffe169', 1.25, { life: 0.5, width: 0.12 });
+    this.burst(x, y, ['#ffe169', '#fff'], 12, { speed: 150, size: 0.11 });
   }
 
   /** The finger has added this letter to the word. */
@@ -457,7 +461,7 @@ export class Renderer {
   /**
    * @param {import('./engine.js').Game} game
    * @param {object} ui what the player is doing:
-   *   path (tile ids), ok (the path is a word), met (it does the challenge),
+   *   path (tile ids), ok (the path is a word), met (it helps with a challenge),
    *   hint ({ ids, age } or null), guide ({ ids, age } or null),
    *   over (seconds since it was lost, or null), blank (hide the letters, so
    *   pausing is no help), finger ({ x, y } or null)
@@ -483,6 +487,7 @@ export class Renderer {
     this.#tiles(game, ui, dt);
     this.#weather(game, dt);
     this.#ghosts(dt);
+    this.#flySparks(game, dt);
     this.#rings(dt);
     this.#lightning(dt);
     this.#bees(game, dt, ui.over !== null);
@@ -565,7 +570,9 @@ export class Renderer {
     const { goal } = game.s;
     if (goal?.type === 'wax') {
       const pulse = 1 + 0.02 * Math.sin(this.time * 3);
-      for (const cell of goal.cells) this.#stamp(this.sprites.wax(), this.cellX(Number(cell[0])), this.cellY(Number(cell[0]), Number(cell[1])), pulse);
+      const layers = new Map(); // a cell is in the list once for each
+      for (const cell of goal.cells) layers.set(cell, (layers.get(cell) ?? 0) + 1);
+      for (const [cell, n] of layers) this.#stamp(this.sprites.wax(n), this.cellX(Number(cell[0])), this.cellY(Number(cell[0]), Number(cell[1])), pulse);
     }
     if (!raised.length) return;
 
@@ -595,6 +602,7 @@ export class Renderer {
   }
 
   #tile(tile, x, y, col, row, ui) {
+    if (this.sparks.some(({ id }) => id === tile.id)) tile = { ...tile, power: null }; // it has yet to arrive
     let sx = 1;
     let sy = 1;
     // A letter grows from bee size to full size as it starts to fall.
@@ -717,6 +725,40 @@ export class Renderer {
       if (t >= 1) return false;
       draw(ghost.x, ghost.y, t < 0.35 ? lerp(1.07, 1.28, t / 0.35) : lerp(1.28, 0.2, (t - 0.35) / 0.65), undefined, 1 - t * t);
       return true;
+    });
+  }
+
+  /** The power of a long word hops over to its letter, wherever that has fallen meanwhile. */
+  #flySparks(game, dt) {
+    const { ctx } = this;
+    this.sparks = this.sparks.filter((spark) => {
+      spark.age += dt;
+      if (spark.age < 0) return true;
+      const spot = spark.id === null ? null : game.find(spark.id);
+      if (spark.id !== null && !spot) return false; // gone already
+      const to = spot ? { x: this.cellX(spot.col), y: this.cellY(spot.col, spot.tile.y) } : { x: spark.x, y: this.lane - this.cell };
+      const color = GLOW[spark.power];
+      const at = (age) => {
+        const t = clamp(age / spark.life);
+        const ease = t * t * (3 - 2 * t);
+        return [lerp(spark.x, to.x, ease), lerp(spark.y, to.y, ease) - Math.sin(t * Math.PI) * this.cell * 0.75];
+      };
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 7; i >= 0; i--) {
+        const [x, y] = at(spark.age - i * 0.022);
+        this.#stamp(this.sprites.glow(color), x, y, 0.5 - i * 0.045, undefined, 0.75 - i * 0.08);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      const [x, y] = at(spark.age);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(x, y, this.r * 0.2, 0, TAU);
+      ctx.fill();
+      if (spark.age < spark.life) return true;
+      if (spot) this.bounce.set(spark.id, 0);
+      this.ring(to.x, to.y, color, 1.25, { life: 0.5, width: 0.12 });
+      this.burst(to.x, to.y, [color, '#fff'], 14, { speed: 170, size: 0.12 });
+      return false;
     });
   }
 

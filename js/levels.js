@@ -1,168 +1,172 @@
 // The levels of the map, one a line:
 //
-//   goal | perks | pace | daylight
+//   goal, challenge, challenge | perks | pace | daylight
 //
-// pace is the seconds between bees or, on levels with "turns", how many letters
-// each word brings. daylight is the seconds there are on levels with "sunset".
+// The goal wins the level and gives a star. Each of the two challenges gives
+// another. pace is the seconds between bees or, on levels with "turns", how many
+// letters each word brings. daylight is the seconds there are on levels with
+// "sunset".
 //
 // The first 15 introduce the game bit by bit and the rest are random mixtures
 // of perks. `node tools/levels.mjs` makes them: it has simulated people play
-// each one, and sets the amounts and the pace so that enough of them win.
+// each one, and sets the amounts and the pace so that it takes as long and is as
+// hard as it should be.
 
+import { parseChallenge } from './challenges.js';
 import { COLS, apart } from './hex.js';
 import { rulesFor } from './perks.js';
 
 const LEVELS = `
-words 5 |  | 2.60
-words 7 | duos | 2.48
-spell bee | vowels | 2.35
-long 4 4+ | surge | 2.23
-words 9 | ice slow | 2.10
-wax floor | storm | 2.02
-babies 2 | leak | 1.94
-words 7 | four jokers | 1.86
-words 10 | turns | 8.00
-score 2000 | fast delivery | 1.70
-words 12 | upside friendly | 1.83
-spell honey | dry ings | 1.62
-wax bowl | rows bigbombs | 1.58
-words 10 | five hints | 1.54
-words 15 | goo storm | 1.50
-babies 2 | rocks | 1.46
-powers 10 | twins | 1.42
-spell daisy | slow upside | 1.38
-score 5250 | queen rows | 1.34
-long 4 5+ | jokers windy:r | 1.30
-powers 9 | duos dry | 1.28
-babies 2 | freeze | 1.45
-wax block | ings sunset | 1.41 | 150
-long 5 5+ | plural | 1.22
-words 9 | storm four | 1.20
-hold 90 | bigbombs mystery | 1.18
-powers 12 | tidy fast | 1.25
-words 15 | queen rows ice | 1.22
-hold 90 | delivery flood:t | 1.12
-wax bowl | streak mystery turns vowels | 7.93
-score 5000 | surge shuffle | 1.13
-long 4 5+ | leak upside | 1.06
-hold 100 | doubleblast five | 1.07
-words 14 | patient ice | 1.02
-powers 12 | plural rows sunset | 1.42 | 175
-babies 2 | friendly fickle turns | 7.04
-hold 100 | bigbombs must:s | 1.06
-score 4500 | second shuffle fast | 0.96
-long 4 5+ | delivery twins dry | 0.92
-powers 11 | duos crowded rocks | 1.04
-wax walls | streak waves | 1.13
-babies 3 | jokers turns flood:l | 6.47
-score 5000 | queen tumbled | 1.41
-hold 100 | hints nopower | 0.89
-words 16 | leak noends vowels | 0.86
-powers 11 | storm twins | 0.85
-score 3750 | vowelblast turns | 6.98
-words 17 | slow missing:t | 0.83
-spell nectar | leak sunset | 0.82 | 55
-long 4 5+ | surge low | 0.91
-babies 2 | patient messy four | 1.61
-words 15 | streak norepeat goo | 1.08
-powers 13 | friendly queen fickle crowded | 0.97
-long 6 5+ | second ticking | 0.82
-babies 2 | tidy odd missing:t | 1.15
-spell butter | freeze waves goo | 0.76
-words 17 | ings thief | 0.84
-wax bowl | vowelblast moon sunset | 1.00 | 95
-hold 110 | surge flood:o snowball | 1.23
-words 8 | tidy friendly tumbled five | 0.73
-powers 11 | freeze narrow | 1.21
-wax bowl | patient carousel nopower | 0.71
-words 17 | ings windy:r | 1.04
-babies 3 | hints thief tricky | 1.24
-long 3 6+ | duos even rocks | 0.68
-wax floor | delivery different dry | 0.86
-score 6250 | storm five | 0.66
-babies 2 | doubleblast ings flicker narrow | 1.28
-powers 10 | duos carousel strict | 1.42
-long 2 6+ | queen fast rocks | 0.66
-words 18 | bigbombs moon short | 1.09
-score 4500 | friendly messy rising | 1.50
-hold 110 | doubleblast windy:l single | 1.06
-words 15 | vowelblast odd | 1.13
-babies 2 | freeze backwards shuffle short | 1.13
-spell pollen | tidy waves low | 0.73
-wax block | second norepeat | 0.69
-words 17 | jokers must:e ticking | 0.94
-powers 11 | freeze upside | 1.11
-spell sunshine | storm surge different | 0.55
-words 19 | plural windy:l | 1.06
-score 5500 | second sunset | 0.96 | 130
-words 13 | freeze backwards fickle snowball | 1.64
-wax bowl | hints ings tricky | 0.86
-words 9 | plural shuffle five | 0.92
-long 2 6+ | friendly turns goo | 8.00
-babies 2 | jokers even ticking | 1.49
-score 5250 | queen leak different | 0.81
-words 18 | delivery norepeat | 0.89
-wax arch | patient moon must:e | 0.66
-spell raspberry | surge messy strict rising | 0.88
-babies 2 | jokers tricky goo | 0.69
-score 4750 | ings tumbled | 0.85
-hold 120 | friendly noends | 1.10
-spell mushroom | streak norepeat shuffle snowball | 0.84
-words 21 | bigbombs mystery flood:n rising | 1.56
-score 4750 | vowelblast sunset ice | 1.16 | 150
-babies 2 | ings thief upside narrow | 1.03
-powers 23 | hints different fickle noends | 1.06
-words 20 | second single | 0.92
-wax walls | surge twins fast | 1.06
-words 19 | jokers must:t rising | 1.46
-babies 4 | hints thief four | 1.05
-powers 14 | vowelblast waves fickle | 1.12
-score 6750 | surge norepeat strict tricky | 1.24
-words 17 | delivery messy noends | 0.80
-spell ladybug | tidy vowels | 0.55
-powers 15 | vowelblast flicker | 1.04
-babies 3 | surge waves missing:t | 1.17
-score 5250 | delivery flood:n narrow | 0.98
-hold 130 | leak snowball | 1.03
-words 14 | streak flicker four | 1.36
-spell honeycomb | second shuffle crowded | 0.55
-words 19 | bigbombs ings different | 1.01
-wax block | tidy moon upside | 0.88
-hold 130 | duos thief tricky | 0.98
-babies 5 | hints slow windy:r | 0.79
-spell lavender | storm nopower five | 0.55
-words 20 | streak flicker | 1.05
-powers 16 | bigbombs carousel missing:a strict | 1.13
-words 19 | leak ings narrow | 0.86
-wax block | friendly rows fast | 1.01
-words 11 | tidy even must:i snowball | 1.56
-powers 13 | queen streak low missing:r | 1.02
-long 2 6+ | freeze flicker | 0.55
-spell sunflower | doubleblast tumbled vowels | 0.66
-score 4750 | delivery odd snowball | 1.01
-wax block | surge friendly thief moon | 0.60
-long 6 5+ | slow must:e strict | 0.74
-spell orchard | jokers windy:r dry | 0.55
-babies 2 | doubleblast odd ice | 1.38
-wax stripes | freeze shuffle tricky | 0.88
-powers 12 | leak backwards ticking | 1.04
-hold 130 | bigbombs hints narrow | 0.96
-babies 2 | patient even waves single | 1.78
-words 19 | storm rocks | 0.55
-spell buttercup | surge norepeat shuffle fast | 0.73
-words 21 | leak rows missing:a | 0.94
-babies 2 | slow tumbled even nopower | 1.15
-powers 18 | plural duos mystery | 1.22
-long 5 5+ | storm must:t crowded | 0.55
-wax block | second norepeat snowball | 0.68
-babies 4 | queen ings twins | 0.90
-score 5750 | vowelblast tumbled four | 1.05
-words 17 | streak windy:r dry ice | 1.02
-wax bowl | friendly different crowded | 1.04
-words 25 | hints must:e odd | 1.10
-wax block | leak carousel goo | 0.71
-hold 130 | ings twins waves nopower | 1.22
-score 8250 | doubleblast mystery tricky snowball | 2.23
+words 21, length 5 4, power honey 5 |  | 1.60
+words 22, chunk th, length 6 2 | duos | 1.50
+spell bee honey rose, topic animal 2, vowels 4 | vowels | 1.40
+long 16 4+, power bomb 6, clear 25 | surge | 1.30
+words 21, ends t 5, length 6 2 | ice slow | 1.20
+wax floor 3, starts s 3, points 400 4 | bigbombs | 1.25
+babies 5, topic food 4, double 6 | leak | 1.08
+words 20, length 6 4, topic animal 6 | four jokers | 1.21
+words 26, has b 4, length 7 | turns | 5.78
+score 8500, power bolt 4, clear 35 | fast delivery | 1.07
+words 31, ends d 6, same 6 | upside friendly | 1.00
+spell honey sunny daisy nectar meadow, chunk ing 6, without e 5 6 | dry ings | 0.82
+words 34, gold 6, clear 15 | rows storm | 0.78
+score 16500, twice e 5, length 7 | five hints | 0.74
+long 18 5+, topic food 6, score 20000 | goo delivery | 0.59
+babies 4, without s 6 2, gold 6 | rocks | 0.78
+spell song beetle leaf lemon candy wings, points 500 4, score 14750 | twins | 0.79
+powers 29, vowels 3 5, length 8 | slow upside | 0.71
+score 10250, ends g 4, clear 30 | queen rows | 1.01
+long 20 5+, starts g 6, length 7 5 | jokers windy:r | 0.60
+spell branch candy tree, has h 4, mirror | duos dry | 1.60
+babies 5, twice o 5, topic color 6 | freeze | 0.66
+wax walls 3, gold 6, starts w 5 | ings sunset | 0.70 | 185
+long 22 5+, has y 6, ends l 5 | plural | 0.65
+score 15000, without a 6 3, topic animal 6 | storm four | 0.57
+spell summer lemon fern berry plum turtle seed maple, twice t, chunk er 6 | bigbombs mystery | 0.81
+powers 35, starts f 3, clear 20 | tidy fast | 0.71
+words 40, has w 6, points 1200 | queen rows ice | 0.99
+hold 180, chunk ai 3, power queen 5 | delivery flood:t | 0.63
+spell bees lily peach sunlight flower syrup, topic body 6, ends g 6 | streak leak vowels | 0.54
+score 18500, mirror 3, without s 6 6 | surge shuffle | 0.58
+words 37, twice a 4, quick 4 12 | duos upside | 1.06
+spell clover robin sunny, without s 6 3, starts c 5 | doubleblast five | 0.71
+words 48, topic family 5, points 1200 2 | patient ice | 0.75
+powers 37, length 7 3, ends h 6 | jokers vowels | 0.72
+babies 7, twice o 6, score 14750 | friendly fickle turns | 5.67
+hold 190, ends m, clear 30 | bigbombs must:s | 0.85
+score 13500, topic job 5, without a 7 2 | second tidy ice | 0.64
+long 20 5+, chunk er 6, points 800 4 | delivery twins dry | 0.51
+hold 190, twice n 4, has j 2 | leak crowded | 0.71
+score 12000, power bolt 3, chunk ou 6 | jokers waves | 0.98
+words 40, vowels 3 6, twice a 6 | slow flood:r | 0.62
+score 11750, topic job 6, clear 35 | queen tumbled | 0.97
+hold 190, chunk ll 5, points 600 3 | hints nopower | 0.88
+words 62, starts h 6, power bolt 3 | leak noends vowels | 0.68
+spell shower sunshine pancake carrot umbrella thunder robin cricket, without e 6 6, twice n 6 | jokers fast | 0.83
+score 9750, clear 35, power bolt 5 | vowelblast turns | 6.27
+words 42, points 800 2, without e 6 3 | slow missing:t | 0.59
+spell finch clover cinnamon morning sunburn candy rainbow tomato, chunk ed 5, length 8 | hints nopower | 0.87
+long 21 5+, starts m 5, points 1200 4 | surge low | 0.46
+babies 5, gold 6, power bolt 3 | patient messy four | 0.74
+words 42, topic vehicle 3, vowels 4 2 | streak norepeat goo | 0.56
+powers 46, power queen 5, length 7 6 | friendly queen fickle crowded | 0.61
+long 25 5+, topic plant 6, vowels 4 2 | second ticking | 0.56
+babies 5, score 6500, chunk er 6 | tidy odd missing:t | 0.86
+spell honey stripe salad lemonade sunshine weather, starts b 6, topic number 5 | freeze waves goo | 0.73
+score 12000, twice r 3, mirror 4 | slow thief | 0.49
+words 44, topic plant 5, power queen | duos moon noends | 0.87
+hold 200, ends m 6, vowels 4 | surge flood:o snowball | 0.93
+words 32, starts d 5, length 7 6 | tidy friendly tumbled five | 0.57
+powers 37, ends g 6, twice a 6 | freeze narrow | 0.53
+spell tomato beetle turtle stinger butterfly raspberry branch, topic plant 6, points 1000 4 | streak carousel | 0.54
+words 54, has y 6, twice l 6 | ings windy:r | 0.72
+babies 8, clear 20, length 8 | hints thief tricky | 0.81
+score 12500, topic number, vowels 3 5 | vowelblast even ice | 1.17
+hold 210, power bolt 2, ends k 6 | streak different flood:d | 0.61
+score 16750, has j 4, length 7 6 | jokers narrow | 0.74
+words 54, topic number 4, mirror 4 | slow flicker fickle | 0.67
+powers 38, twice o 5, clear 30 | duos carousel strict | 1.02
+long 10 6+, length 7 2, power bomb 6 | queen fast rocks | 0.70
+words 49, score 14000, points 1200 2 | bigbombs moon short | 0.81
+score 13500, topic vehicle 5, clear 35 | friendly messy rising | 0.79
+hold 210, twice l 3, chunk ing 3 | doubleblast windy:l single | 0.80
+words 39, points 800, ends k 4 | vowelblast odd | 0.91
+babies 8, topic color, length 7 2 | freeze backwards shuffle short | 0.87
+spell salad peach popcorn honeycomb raspberry, points 800 2, clear 20 | tidy waves low | 0.86
+long 28 5+, topic plant 6, score 21250 | ings noends | 0.48
+words 50, chunk ai 2, length 9 | jokers must:e ticking | 0.72
+powers 38, power bolt 3, points 1000 2 | freeze upside | 0.69
+spell marmalade buttercup turtle sunburn rainbow lantern carrot, topic color 5, quick 4 12 | storm surge different | 0.42
+words 54, clear 20, starts b 6 | plural windy:l | 0.71
+babies 9, mirror 4, topic family 6 | friendly thief | 0.70
+words 64, length 7, clear 30 | freeze mystery strict | 0.83
+spell mushroom popcorn meadow breeze, starts h 6, points 1200 | tidy low | 0.67
+words 27, ends e 5, power queen 2 | plural shuffle five | 0.70
+long 14 6+, length 7 5, topic job 6 | friendly turns goo | 8.00
+babies 4, starts o 4, chunk ll 5 | jokers even ticking | 0.95
+score 13500, ends h 6, has x 2 | queen leak different | 0.68
+words 52, starts n 5, score 19750 | delivery norepeat | 0.49
+hold 260, clear 30, has x 2 | streak shuffle four | 0.60
+spell lavender pancake branch shower buttercup, power queen 5, twice a 6 | surge messy strict rising | 0.80
+words 47, starts c 6, topic job 4 | duos different thief rocks | 0.73
+score 18500, points 800 4, length 9 2 | ings tumbled | 0.61
+hold 220, mirror 3, chunk tr 6 | friendly noends | 0.66
+spell barbecue bumble raspberry sunset flower, length 7 2, twice a 5 | streak norepeat shuffle snowball | 0.97
+words 37, power bolt 4, starts e 6 | plural even short | 1.06
+wax arch 2, twice o 3, topic color 5 | freeze flood:n nopower | 0.59
+babies 9, starts p 6, clear 35 | ings thief upside narrow | 0.76
+powers 48, power bomb 6, points 1200 2 | hints different fickle noends | 0.68
+words 53, ends m 6, chunk ch 5 | second single | 0.67
+long 22 5+, starts m 6, topic vehicle 6 | duos flicker | 0.60
+words 43, twice o 6, length 8 2 | jokers must:t rising | 1.13
+babies 10, gold 5, chunk er 6 | hints thief four | 0.56
+powers 42, twice o 6, clear 35 | vowelblast waves fickle | 0.80
+score 22000, chunk ck 3, topic number 6 | surge norepeat strict tricky | 0.65
+words 47, length 6 6, twice r 6 | delivery messy noends | 0.49
+babies 9, score 5750, clear 18 | bigbombs mystery missing:e | 0.76
+words 58, topic number 4, has z 3 | vowelblast thief snowball | 1.10
+babies 7, ends m, chunk th 3 | ings moon four | 0.64
+score 18000, has w 5, length 7 3 | delivery flood:n narrow | 0.58
+wax bowl 3, ends d 6, topic plant 6 | surge doubleblast windy:r noends | 0.45
+hold 230, length 8 2, score 21000 | friendly waves single | 0.83
+spell stinger buttercup campfire biscuit honeydew spider, vowels 4, has x 3 | second shuffle crowded | 0.64
+long 13 6+, power bomb 4, score 16500 | leak fickle carousel strict | 0.45
+score 16000, topic family 5, chunk tr 5 | queen thief rocks | 0.57
+hold 230, topic family 5, twice n 6 | vowelblast bigbombs thief short | 0.53
+babies 10, has v 5, vowels 4 2 | hints slow windy:r | 0.50
+score 10000, starts g 2, power queen 2 | patient must:i tumbled | 1.10
+words 53, clear 30, chunk ck 3 | streak flicker | 0.58
+powers 53, topic family 6, twice t 6 | bigbombs carousel missing:a strict | 0.64
+long 14 6+, clear 35, gold 5 | duos vowelblast backwards single | 0.53
+babies 6, has g 5, points 800 3 | second shuffle goo | 0.66
+wax block 3, gold 6, topic color 6 | patient noends | 0.52
+powers 44, starts w 6, clear 35 | queen streak low missing:r | 0.50
+long 10 6+, power queen 2, without a 7 3 | freeze flicker | 0.42
+spell tomato blossom lemonade muffin raspberry, has k 3, topic vehicle 6 | doubleblast tumbled vowels | 0.83
+score 16000, without s 7, ends y 6 | delivery odd snowball | 1.03
+wax bowl 3, starts h 6, twice a 6 | plural messy thief nopower | 0.68
+long 27 5+, topic job 4, without a 7 3 | slow must:e strict | 0.54
+spell mushroom marmalade picnic raspberry morning lemonade, clear 25, quick 5 15 | jokers different rising | 0.98
+babies 4, double 3, topic body 3 | doubleblast odd ice | 0.94
+wax block 3, chunk st 3, clear 35 | freeze shuffle tricky | 0.57
+powers 32, topic number 2, length 7 3 | leak backwards ticking | 0.80
+hold 230, vowels 4 2, score 21500 | bigbombs hints narrow | 0.67
+babies 8, without e 6, points 400 4 | slow flicker ice low | 0.70
+words 60, score 22500, topic job 6 | storm rocks | 0.42
+long 13 6+, ends y 6, twice r 6 | tidy nopower sunset | 0.69 | 255
+words 70, topic number 6, power queen | leak rows missing:a | 0.68
+score 10500, has p 6, clear 25 | streak backwards messy vowels | 0.98
+powers 59, score 23250, without s 7 | plural duos mystery | 0.78
+words 67, chunk th 5, length 7 5 | second ticking | 0.61
+long 29 5+, vowels 3 6, without e 7 2 | vowelblast moon dry | 0.52
+babies 11, chunk ea 6, power queen 4 | queen ings twins | 0.59
+long 27 5+, starts w 6, clear 35 | leak flood:o | 0.48
+words 54, mirror 4, without s 7 | tidy storm strict | 0.42
+long 22 6+, points 600 4, ends m | doubleblast messy low five | 0.50
+words 53, topic number, chunk ea 6 | hints must:e odd | 0.80
+score 13250, vowels 4 2, length 8 2 | freeze thief flood:l | 0.50
+hold 240, has h 6, starts f 6 | ings twins waves nopower | 0.88
+words 78, clear 18, score 13250 | plural different rows ticking | 0.64
 `.trim().split('\n');
 
 export const LEVEL_COUNT = LEVELS.length;
@@ -183,12 +187,12 @@ export const WAX = {
 
 function parseGoal(text, perks) {
   const [type, first, second] = text.split(' ');
-  if (type === 'spell') return { type, word: first };
-  if (type === 'wax') {
+  if (type === 'spell') return { type, words: text.split(' ').slice(1) };
+  if (type === 'wax') { // a pattern, and how many layers
     const { closed, rows } = rulesFor(perks);
     const cells = [];
     for (let col = closed; col < COLS - closed; col++) {
-      for (let row = 0; row < rows; row++) if (WAX[first](col, row)) cells.push(`${col}${row}`);
+      for (let row = 0; row < rows; row++) if (WAX[first](col, row)) cells.push(...Array(Number(second ?? 1)).fill(`${col}${row}`));
     }
     return { type, cells };
   }
@@ -197,8 +201,9 @@ function parseGoal(text, perks) {
 
 /** Turn a line like the ones above into what the engine plays. */
 export function parseLevel(line, n) {
-  const [goal, perks = '', pace = '2.4', sun = '0'] = line.split('|').map((part) => part.trim());
-  const stage = { n, goal: null, perks: perks ? perks.split(' ') : [], pace: Number(pace), hard: isHard(n) };
+  const [stars, perks = '', pace = '2.4', sun = '0'] = line.split('|').map((part) => part.trim());
+  const [goal, ...asks] = stars.split(', ');
+  const stage = { n, goal: null, asks: asks.map(parseChallenge), perks: perks ? perks.split(' ') : [], pace: Number(pace), hard: isHard(n) };
   stage.goal = parseGoal(goal, stage.perks);
   if (stage.perks.includes('turns')) Object.assign(stage, { perWord: Number(pace), pace: 1.6 });
   if (stage.perks.includes('sunset')) stage.sun = Number(sun);

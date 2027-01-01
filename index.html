@@ -36,19 +36,11 @@
   <i class="edge left"></i><i class="edge right"></i>
 
   <header id="hud" class="off">
-    <div id="goal" class="pill">
-      <span id="goal-icon"></span>
-      <div><b id="goal-text"></b><div class="bar"><i id="goal-bar"></i></div></div>
+    <div id="todo"></div>
+    <div id="side">
+      <button id="pause" class="round" aria-label="Pause"></button>
+      <div id="perks" aria-hidden="true"></div>
     </div>
-    <div id="ask" class="pill">
-      <div id="ask-perks"></div>
-      <div id="ask-now">
-        <span id="ask-clock"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5"/><circle id="ask-ring" cx="18" cy="18" r="15.5" pathLength="100"/></svg><span id="ask-icon"></span></span>
-        <b id="ask-text"></b>
-      </div>
-      <span id="stars" role="img"></span>
-    </div>
-    <button id="pause" class="round" aria-label="Pause"></button>
   </header>
 
   <div id="legend" hidden></div>
@@ -88,11 +80,9 @@
     <div class="card">
       <h2 class="ribbon" id="card-title"></h2>
       <button id="card-close" class="round close" aria-label="Close"></button>
-      <div id="card-stars" class="three"></div>
-      <p id="card-goal" class="goal"></p>
-      <ul id="card-perks" class="perks"></ul>
-      <div id="card-how" hidden><span id="how-star"></span><p><b>Want 3 stars?</b>Do the purple challenges that pop up while you play.</p></div>
+      <div id="card-todo" class="todo"></div>
       <p id="card-tip" class="note" hidden></p>
+      <ul id="card-perks" class="perks"></ul>
       <button id="card-play" class="big">Play</button>
     </div>
   </section>
@@ -100,16 +90,15 @@
   <section id="paused" class="screen shade" hidden>
     <div class="card">
       <h2 class="ribbon" id="paused-title">Paused</h2>
-      <p id="paused-goal" class="goal"></p>
+      <button id="paused-help" class="round close left" aria-label="How to play"></button>
+      <button class="round close sound" aria-label="Sound"></button>
+      <div id="paused-todo" class="todo"></div>
+      <p id="paused-goal" class="aim"></p>
       <ul id="paused-perks" class="perks"></ul>
       <button id="resume" class="big">Keep playing</button>
       <div class="row">
         <button id="restart" class="small"></button>
         <button id="quit" class="small"></button>
-      </div>
-      <div class="row">
-        <button id="paused-help" class="small">How to play</button>
-        <button class="round sound" aria-label="Sound"></button>
       </div>
     </div>
   </section>
@@ -132,7 +121,7 @@
   <section id="lost" class="screen shade" hidden>
     <div class="card">
       <h2 class="ribbon" id="lost-title"></h2>
-      <p id="lost-goal" class="goal"></p>
+      <p id="lost-goal" class="aim"></p>
       <div class="bar thick"><i id="lost-bar"></i></div>
       <p id="lost-note" class="note"></p>
       <button id="retry" class="big">Try again</button>
@@ -157,9 +146,9 @@
   <section id="help" class="screen shade" hidden>
     <div class="card">
       <h2 class="ribbon">How to play</h2>
-      <p>Drag across touching letters, then let go. Longer words leave a <b>power letter</b> behind. Use it in a word to set it off.</p>
+      <p>Drag across touching letters, then let go. A longer word turns a letter nearby into a <b>power letter</b>. Use it in a word to set it off.</p>
       <ul id="help-powers"></ul>
-      <p>The goal gives a star. Each purple challenge gives another, and a BOOM! If the hive fills up, make a word fast!</p>
+      <p>A level has three stars: one for the goal, and one for each purple challenge, which also goes BOOM! The goal ends the level. If the hive fills up, make a word fast!</p>
       <button id="help-done" class="big">Got it</button>
     </div>
   </section>
@@ -168,7 +157,7 @@
     <div class="card">
       <h2 class="ribbon">Perk book</h2>
       <button id="book-close" class="round close" aria-label="Close"></button>
-      <p id="book-text" class="goal"></p>
+      <p id="book-text" class="aim"></p>
       <div id="book-badges"></div>
     </div>
   </section>

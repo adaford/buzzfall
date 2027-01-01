@@ -19,6 +19,9 @@ Object.defineProperty(globalThis, 'localStorage', {
   },
 });
 
+/** Which stars: the goal, the first challenge and the second. */
+const [goalOnly, first, second, all] = [[true, false, false], [true, true, false], [true, false, true], [true, true, true]];
+
 let windows = 0;
 const open = () => import(`../js/store.js?window=${++windows}`);
 const stored = () => JSON.parse(storage.get('buzzfall.map'));
@@ -32,8 +35,8 @@ beforeEach(() => {
 test('the first level ever is kept', async () => {
   const phone = await open();
   assert.equal(phone.nextLevel(), 1);
-  assert.equal(phone.finished(1, 2), true);
-  assert.deepEqual(stored().stars, [2]);
+  assert.equal(phone.finished(1, first), true);
+  assert.deepEqual([stored().stars, stored().done], [[2], [3]]);
   assert.equal(phone.nextLevel(), 2);
 });
 
@@ -41,16 +44,38 @@ test('playing a level again never costs stars, and clears its losses', async () 
   have([1, 2, 3, 1]);
   const phone = await open();
   assert.equal(phone.lossesOn(3), 2);
-  assert.equal(phone.finished(3, 1), false);
-  assert.equal(phone.finished(1, 3), false);
+  assert.equal(phone.finished(3, goalOnly), false);
+  assert.equal(phone.finished(1, all), false);
   assert.deepEqual(stored().stars, [3, 2, 3, 1]);
   assert.equal(phone.lossesOn(3), 0);
+});
+
+test('each star is for one thing, and a missing one can be added later', async () => {
+  const phone = await open();
+  assert.equal(phone.knowsStars(), false);
+  phone.finished(1, goalOnly);
+  assert.equal(phone.knowsStars(), false);
+  phone.finished(1, second);
+  assert.deepEqual([phone.starsOf(1), phone.starsFor(1), phone.knowsStars()], [2, second, true]);
+  phone.finished(1, first);
+  assert.deepEqual([phone.starsOf(1), phone.starsFor(1)], [3, all]);
+  assert.deepEqual(phone.starsFor(2), [false, false, false]);
+});
+
+test('stars from before it was kept what they were for still count', async () => {
+  have([1, 2, 3]);
+  const phone = await open();
+  assert.deepEqual([1, 2, 3].map(phone.starsFor), [goalOnly, first, all]);
+  assert.equal(phone.finished(2, goalOnly), false);
+  assert.equal(phone.starsOf(2), 2);
+  phone.finished(2, second);
+  assert.deepEqual([stored().stars, stored().done], [[1, 3, 3], [0, 7]]);
 });
 
 test('a level that is out of reach does not count', async () => {
   have([1, 1]);
   const phone = await open();
-  assert.equal(phone.finished(9, 3), false);
+  assert.equal(phone.finished(9, all), false);
   assert.deepEqual(phone.progress.stars, [1, 1]);
   assert.deepEqual(stored().stars, [1, 1]);
 });
@@ -59,12 +84,15 @@ test('a win in a window that fell behind the other one counts', async () => {
   have([2, 2, 2, 2]);
   const behind = await open();
   const ahead = await open();
-  ahead.finished(5, 2);
-  ahead.finished(6, 1);
+  ahead.finished(5, second);
+  ahead.finished(6, goalOnly);
   ahead.met(['fast']);
   assert.equal(behind.nextLevel(), 5);
-  assert.equal(behind.finished(7, 3), true);
+  assert.equal(behind.finished(7, all), true);
   assert.deepEqual(stored().stars, [2, 2, 2, 2, 2, 1, 3]);
+  assert.deepEqual(stored().done, [0, 0, 0, 0, 5, 1, 7]);
+  behind.finished(5, first);
+  assert.equal(behind.starsOf(5), 3, 'one from each window');
   assert.deepEqual(stored().seen, ['ice', 'fast']);
   assert.equal(behind.nextLevel(), 8);
   assert.equal(ahead.nextLevel(), 7);
@@ -75,8 +103,8 @@ test('a win in a window that fell behind the other one counts', async () => {
 test('without storage the game goes on for as long as it is open', async () => {
   broken = true;
   const phone = await open();
-  phone.finished(1, 3);
-  phone.finished(2, 1);
+  phone.finished(1, all);
+  phone.finished(2, goalOnly);
   phone.remember({ best: 500 });
   phone.saveGame('level', { v: 1 });
   assert.deepEqual(phone.progress.stars, [3, 1]);
@@ -87,9 +115,10 @@ test('without storage the game goes on for as long as it is open', async () => {
 });
 
 test('damaged progress is put right, and what can be read is kept', async () => {
-  storage.set('buzzfall.map', '{"stars":[2,"3",null,9,-4],"seen":["ice",7],"losses":[]}');
+  storage.set('buzzfall.map', '{"stars":[2,"3",null,9,-4],"done":["x",null,-1,99],"seen":["ice",7],"losses":[]}');
   const phone = await open();
   assert.deepEqual(phone.progress.stars, [2, 3, 1, 3, 1]);
+  assert.deepEqual(phone.progress.done, [0, 0, 0, 3]);
   assert.deepEqual(phone.progress.seen, ['ice']);
   assert.equal(phone.lossesOn(1), 0);
   for (const text of ['', 'null', '[]', '{', '7', '{"stars":4}']) {

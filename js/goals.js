@@ -1,10 +1,16 @@
-// What a level asks for before it is won. A level says "words 12" or
-// "spell honey"; this says what counts towards that.
+// What a level asks for before it is won. A level says "words 30" or
+// "spell honey clover"; this says what counts towards that.
 //
 // While a level is played its goal is game.s.goal: { type, have, need, ... }.
 // The functions that start with "on" are told what happened and move `have`
 // along. `helps` says how much a word would do, for the hints: `play` is what
 // Game.preview returns.
+
+/** "one, two and three" */
+const list = (words) => words.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/** 150 seconds as 2:30. A second that has begun counts whole. */
+export const clock = (seconds) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, '0')}`;
 
 export const GOALS = {
   words: {
@@ -13,7 +19,7 @@ export const GOALS = {
   },
 
   long: {
-    text: ({ need, size }) => `Make ${need} words with ${size}+ letters`,
+    text: ({ need, size }) => `Spell ${need} words of ${size}+ letters`,
     onWord(goal, play) { if (play.length >= goal.size) goal.have++; },
     helps: (goal, play) => Number(play.length >= goal.size),
   },
@@ -24,25 +30,30 @@ export const GOALS = {
     helps: (_, play) => play.points * play.times,
   },
 
-  /** Every letter used in a word fills its place in this one. */
+  /** Every letter used in a word fills its place in this one. When it is full comes the next. */
   spell: {
-    text: ({ word }) => `Collect the letters of ${word.toUpperCase()}`,
+    text: ({ words }) => `Collect the letters of ${words.length > 3 ? `${words.length} words` : list(words).toUpperCase().replace(' AND ', ' and ')}`,
     start(goal) {
-      goal.need = goal.word.length;
-      goal.got = Array(goal.need).fill(false);
+      goal.need = goal.words.join('').length;
+      goal.at = 0; // which word
+      goal.got = Array(goal.words[0].length).fill(false); // which of its letters
     },
     onWord(goal, play) {
+      const { at, words, got } = goal;
       play.letters.forEach((letters, i) => {
         for (const letter of letters) {
-          const place = [...goal.word].findIndex((ch, k) => ch === letter && !goal.got[k]);
+          const place = [...words[at]].findIndex((ch, k) => ch === letter && !got[k]);
           if (place === -1) continue;
-          goal.got[place] = true;
+          got[place] = true;
           goal.have++;
           play.filled.push({ place, spot: play.spots[i] });
         }
       });
+      if (got.includes(false) || at === words.length - 1) return;
+      goal.at++;
+      goal.got = Array(words[goal.at].length).fill(false);
     },
-    wants: (goal) => [...goal.word].filter((_, k) => !goal.got[k]),
+    wants: ({ at, words, got }) => [...words[at]].filter((_, k) => !got[k]),
     helps: (goal, play) => new Set(GOALS.spell.wants(goal).filter((letter) => play.text.includes(letter))).size,
   },
 
@@ -52,13 +63,21 @@ export const GOALS = {
     helps: (_, play) => Number(Boolean(play.power)),
   },
 
-  /** Some cells are full of honey. Clearing the letter on top clears it. */
+  /**
+   * Some cells are full of honey. Clearing the letter on top takes off a layer:
+   * a cell with two of them is in the list twice.
+   */
   wax: {
-    text: () => 'Clear the letters on honey',
+    text: ({ cells }) => {
+      const layers = Math.round(cells.length / new Set(cells).size);
+      return layers > 1 ? `Clear the honey, ${layers} layers deep` : 'Clear the letters on honey';
+    },
     start(goal) { goal.need = goal.cells.length; },
     onClear(goal, cells) {
-      const cleared = new Set(cells.map(({ col, row }) => `${col}${row}`));
-      goal.cells = goal.cells.filter((cell) => !cleared.has(cell));
+      for (const { col, row } of cells) {
+        const i = goal.cells.indexOf(`${col}${row}`);
+        if (i !== -1) goal.cells.splice(i, 1);
+      }
       goal.have = goal.need - goal.cells.length;
     },
     /** All that is left lies above the letters, so more have to come first. */
@@ -78,7 +97,7 @@ export const GOALS = {
   },
 
   hold: {
-    text: ({ need }) => `Hold out for ${need} seconds`,
+    text: ({ need }) => `Hold out for ${clock(need)}`,
     onTime(goal, dt) { goal.have = Math.min(goal.need, goal.have + dt); },
   },
 };

@@ -15,9 +15,9 @@ import { Lexicon } from './lexicon.js';
 import { MapView, PER_WORLD, worldOf } from './map.js';
 import { $, forgetPictures, middle, number } from './pictures.js';
 import { rankFor } from './ranks.js';
-import { LANE, Renderer } from './render.js';
+import { LANE, Renderer, SPARK } from './render.js';
 import {
-  allStars, catchUp, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsOf,
+  allStars, catchUp, failed, finished, loadGame, lossesOn, met, nextLevel, progress, record, remember, saveGame, starsFor, starsOf,
 } from './store.js';
 import { WORLDS } from './worlds.js';
 
@@ -115,16 +115,17 @@ function layout() {
   const height = $('app').clientHeight;
   if (!width || !height) return;
   if ($('turn').offsetParent) pause(); // the phone is on its side
-  const bar = $('hud').getBoundingClientRect().bottom;
+  const bar = $('todo').getBoundingClientRect().bottom;
   const safe = parseFloat(getComputedStyle($('sky')).paddingBottom) || 0;
   renderer.layout({ width, height, top: bar + 2, bottom: height - Math.max(safe + 6, 22) }); // clear of the .tint
+  hud.refit();
 
   // The word being spelled goes above the bees where there is room, with the
-  // reminder of the powers. Otherwise it covers the goal while you drag.
+  // reminder of the powers. Otherwise it covers them, but never the challenges.
   const space = renderer.top - renderer.cell * LANE - bar;
   legendFits = space > 54;
   $('legend').style.top = `${bar + (space - 38) / 2}px`;
-  $('bubble').style.top = `${legendFits ? bar + (space - 50) / 2 : bar - $('goal').offsetHeight - 1}px`;
+  $('bubble').style.top = `${legendFits ? bar + (space - 50) / 2 : bar + 5}px`;
   $('app').classList.toggle('compact', !legendFits);
   $('legend').hidden = !(place === 'board' && legendFits);
 
@@ -316,7 +317,7 @@ function inTheWay(n) {
 function openLevel(n) {
   stage = prepare(n);
   relabel($('card-play'), 'Play');
-  cards.level(stage, { stars: starsOf(n), reels: !calm && !rolled.has(n) && !starsOf(n), other: inTheWay(n) });
+  cards.level(stage, { stars: starsFor(n), reels: !calm && !rolled.has(n) && !starsOf(n), other: inTheWay(n) });
   rolled.add(n);
   met(stage.perks.map((perk) => perk.split(':')[0]));
   open('card');
@@ -343,10 +344,14 @@ function begin(next) {
   drag = new Drag(game);
   look = pointer = last = hint = guide = lostFor = tally = null;
   idle = restFor = 0;
-  wax = s.goal?.cells ?? [];
+  wax = [...(s.goal?.cells ?? [])];
   hud.begin(game);
   $('alarm').classList.toggle('on', s.full);
   if (s.time > 0.5) return;
+  if (s.stage && !record.taught.includes('stars')) {
+    remember({ taught: [...record.taught, 'stars'] });
+    soon(3, () => mode === 'playing' && coach('Each one is a star. The goal ends the level, so do the purple ones too!'));
+  }
   if (!s.stage) renderer.announce('Endless', 'How long can you last?', { delay: 0.5 });
   else renderer.announce(goalText(s.goal), `Level ${s.stage.n}`, { delay: 0.5, life: 2.4 });
   if (rules.place === 'left' || rules.place === 'right') play('wind', 0.6);
@@ -405,8 +410,6 @@ function endGame() {
   mode = 'ending';
   dropPath();
   hint = guide = null;
-  hud.unask();
-  $('goal').classList.remove('urgent');
   $('alarm').classList.remove('on');
   $('coach').hidden = true;
 }
@@ -415,7 +418,7 @@ function win() {
   endGame();
   const { s } = game;
   const { n } = s.stage;
-  const news = { n, stars: Math.min(3, 1 + s.stars), rank: rankFor(allStars()).name };
+  const news = { n, stars: game.stars, before: starsFor(n), rank: rankFor(allStars()).name };
   news.first = finished(n, news.stars);
   saveGame('level', null);
   renderer.onWon(game);
@@ -423,31 +426,33 @@ function win() {
   const busy = renderer.busyFor + 0.55;
   soon(busy, () => {
     play('goalDone');
-    hud.addStar(middle($('goal')));
-    const { x, y } = middle($('goal'));
-    fx.burst(x, y, { count: 16 });
+    hud.earn(0);
     renderer.announce('Level done!', '', { size: 50, color: '#ffe169', life: 1.5 });
   });
   soon(busy + 1.1, () => {
     const left = game.finale();
     const seconds = renderer.onFinale(left);
     left.slice(0, 40).forEach((_, i) => play('pop', i, (i * seconds) / left.length));
+    // The last letters may have made the points for a challenge.
+    news.stars.forEach((is, i) => is && soon(seconds + 0.3, () => hud.earn(i)));
     soon(seconds + 0.75, () => showWin(news));
   });
 }
 
-function showWin({ n, stars, first, rank: before }) {
+function showWin({ n, stars, before, first, rank: last }) {
   mode = 'done';
   const { name } = rankFor(allStars());
-  const rank = name === before ? '' : name;
+  const rank = name === last ? '' : name;
+  const missing = stars.filter((is, i) => !is && !before[i]).length;
   const world = first && n % PER_WORLD === 0 ? n / PER_WORLD : 0;
-  cards.won({
+  cards.won(game, {
     stars,
+    before,
     world,
     rank,
     note: world && n === LEVEL_COUNT ? `You beat all ${n} levels! The map goes on.`
       : world ? `You made it through ${WORLDS[worldOf(n)].name}!`
-        : rank ? '' : ['Do 2 purple challenges on the way for all 3 stars.', 'One more purple challenge for all 3 stars!', 'All three stars!'][stars - 1],
+        : rank ? '' : missing ? `Play again for the star${missing > 1 ? 's' : ''} you missed. You keep the others.` : 'All three stars!',
   });
   $('next').dataset.won = first ? n : '';
   tally = 0;
@@ -455,8 +460,9 @@ function showWin({ n, stars, first, rank: before }) {
   play('win');
   soon(0.95, () => fx.confetti());
   if (world) soon(2.1, () => fx.confetti({ power: 1.15 }));
-  for (let i = 0; i < stars; i++) soon(0.4 + i * 0.5, () => slam($('won-stars').children[i].firstElementChild, () => play('star', i + 1)));
-  if (rank) soon(0.6 + stars * 0.5, () => slam($('won-rank'), () => play('rank')));
+  const landing = [0, 1, 2].filter((i) => stars[i]);
+  landing.forEach((i, k) => soon(0.4 + k * 0.5, () => slam($('won-stars').children[i].firstElementChild, () => play('star', k + 1))));
+  if (rank) soon(0.6 + landing.length * 0.5, () => slam($('won-rank'), () => play('rank')));
 }
 
 /** A star or a new rank lands on the card of a win. */
@@ -522,13 +528,16 @@ function share() {
 function changed(how) {
   const was = look;
   look = game.preview(drag.path);
-  if (look.met && !was?.met) play('challenge');
+  if (helps(look) && !helps(was)) play('challenge');
   else if (look.ok && !was?.ok) play('valid');
   play(how, drag.path.length - 1);
   if (how === 'pick') renderer.onPick(drag.path.at(-1));
   hint = null;
   hud.showWord(look);
 }
+
+/** Does this word do anything for a challenge? */
+const helps = (word) => Boolean(word?.ok && word.asks.some(Boolean));
 
 function dropPath() {
   pointer = last = null;
@@ -578,7 +587,7 @@ function letGo() {
   hud.acceptWord();
   play('word', Math.min(9, result.length));
   for (const { power, delay } of result.blasts.slice(0, 8)) play(power, delay);
-  if (result.keeper) play('charge', 0.18 + result.spots.length * 0.02);
+  if (result.power) play('charge', result.spots.length * 0.035 + SPARK - 0.05);
   if (result.thawed.length) play('thaw', 0.1);
   const broken = result.gone.find(({ cause }) => cause === 'crack');
   if (broken) play(broken.tile.what === 'goo' ? 'goo' : 'crack', 0.12);
@@ -590,24 +599,22 @@ function letGo() {
   const { goal } = game.s;
   if (goal) {
     helpers = goal.type === 'spell' ? result.filled.map(({ place: at, spot }) => ({ ...renderer.spot(spot), place: at }))
-      : [renderer.spot(result.keeper ?? result.spots.at(-1))];
+      : [renderer.spot(result.spots.at(-1))];
   }
-  const { power } = result.keeper ?? {};
+  const { power } = result;
   if (power && !record.taught.includes(power)) {
     remember({ taught: [...record.taught, power] });
     if (!result.boom) renderer.announce(...FIRST[power], { size: 34, life: 2.6, delay: 0.5 });
   }
-  if (result.boom) challengeDone(renderer.spot(result.boom), result.boom.delay);
+  hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.35 : 0.05);
+  if (result.boom) challengeDone();
   save();
 }
 
-function challengeDone(from, delay) {
-  hud.unask();
+function challengeDone() {
   $('coach').hidden = true;
   if (!record.taught.includes('challenge')) remember({ taught: [...record.taught, 'challenge'] });
-  const mine = game;
-  // The star for finishing the level is on its way too, if this was the last word.
-  soon(delay + 0.35, () => mine === game && game.s.stage && hud.addStar(from));
+  if (!game.s.stage) hud.offer(); // it has gone
 }
 
 function listen() {
@@ -689,7 +696,7 @@ function listen() {
   });
   tap('card-close', () => open(null));
   tap('card-play', () => (!inTheWay(stage.n) || isSure($('card-play'))) && playLevel(stage));
-  for (const id of ['pause', 'goal', 'ask']) tap(id, pause);
+  for (const id of ['pause', 'todo']) tap(id, pause);
   tap('resume', resume);
   tap('restart', () => isSure($('restart')) && restart());
   tap('quit', () => (game.s.stage ? goToMap() : goHome()));
@@ -772,19 +779,19 @@ function help(dt) {
   }
 }
 
-/** A word of explanation, pointing at the challenge. */
+/** A word of explanation, pointing at the challenges. */
 function coach(text) {
   const el = $('coach');
   el.textContent = text;
   el.hidden = false;
-  const { x } = middle($('ask'));
+  const { x } = hud.challengeSpot();
   const half = el.offsetWidth / 2;
   const left = Math.min(Math.max(x, half + 8), $('app').clientWidth - half - 8);
   el.style.left = `${left}px`;
   el.style.setProperty('--tip', `${x - left}px`);
-  el.style.top = `${$('hud').getBoundingClientRect().bottom + 12}px`;
+  el.style.top = `${$('todo').getBoundingClientRect().bottom + 12}px`;
   clearTimeout(coachTimer);
-  coachTimer = setTimeout(() => { el.hidden = true; }, 7000);
+  coachTimer = setTimeout(() => { el.hidden = true; }, 8000);
 }
 
 /** What each thing that happens in the game looks and sounds like. */
@@ -816,21 +823,27 @@ const REACT = {
     const { type, cells } = game.s.goal;
     if (type === 'score') return;
     if (type === 'wax') {
-      helpers = wax.filter((cell) => !cells.includes(cell)).map((cell) => renderer.spot({ col: Number(cell[0]), row: Number(cell[1]) }));
-      wax = cells;
+      const left = [...cells]; // a cell with two layers is there twice
+      helpers = wax.filter((cell) => !left.includes(cell) || !left.splice(left.indexOf(cell), 1))
+        .map((cell) => renderer.spot({ col: Number(cell[0]), row: Number(cell[1]) }));
+      wax = [...cells];
     }
     hud.collect(helpers.length ? helpers : [middle(canvas)], gained);
     helpers = [];
   },
-  ask({ ask }) {
-    hud.ask(ask);
+  ask() {
+    hud.offer();
     play('challenge');
-    if (!game.s.stage) {
-      if (!record.taught.includes('challenge')) coach('Do this and the hive goes BOOM!');
-    } else if (!game.s.stars && !cards.knowsStars()) coach('Do this for a star and a BOOM!');
+    if (!record.taught.includes('challenge')) coach('Do this and the hive goes BOOM!');
   },
+  /** The points for a challenge came in without a word, so with a blast of their own. */
+  done() {
+    hud.advance(middle(canvas), 0.75);
+    challengeDone();
+  },
+  gild: ({ id }) => renderer.onGild(id, game),
   expired() {
-    hud.unask();
+    hud.offer();
     play('expired');
     $('coach').hidden = true;
   },
@@ -923,7 +936,6 @@ function playFrame(dt) {
     document.documentElement.style.setProperty('--dusk', Math.round((1 - daylight / sun) * 100) / 100);
     if (daylight < 10 && Math.ceil(daylight) < Math.ceil(daylight + dt)) {
       play('beat', daylight / 10);
-      hud.hurry();
     }
   }
 }
@@ -942,7 +954,7 @@ function showFrame(dt) {
     renderer.draw(game, {
       path: drag.path,
       ok: Boolean(look?.ok),
-      met: Boolean(look?.met),
+      met: helps(look),
       hint,
       guide: pointer === null ? guide : null,
       over: lostFor,
@@ -1014,7 +1026,7 @@ function goOffline() {
 // ------------------------------------------------------------------- begin
 
 for (const [id, name] of Object.entries({
-  'home-book': 'book', 'home-help': 'help', 'map-home': 'home', 'map-book': 'book', 'map-find': 'back', 'card-close': 'close', 'book-close': 'close', 'how-star': 'star',
+  'home-book': 'book', 'home-help': 'help', 'paused-help': 'help', 'map-home': 'home', 'map-book': 'book', 'map-find': 'back', 'card-close': 'close', 'book-close': 'close',
 })) $(id).innerHTML = icon(name);
 hud.setUp(fx);
 setSound(record.sound);

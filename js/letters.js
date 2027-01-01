@@ -33,8 +33,8 @@ const RARE = new Set(['x', 'j', 'z', 'qu']);
 
 const VOWEL_TARGET = 0.41;
 
-// Pairs that turn up often inside short everyday words, in either order.
-const FRIENDS = new Set((
+// Pairs that turn up often inside short everyday words.
+const PAIRS = (
   'th he in er an re on at en nd ti es or te ed is it al ar st to nt ng se ha ' +
   'as ou io le ve co me de hi ri ro ic ne ea ra ce li ch ll be ma si om ur ' +
   'ca el ta la ns di fo ho pe ec pr no ct us ac ot il tr ly nc et ut ss so ' +
@@ -46,13 +46,15 @@ const FRIENDS = new Set((
   'ib tl ny ki rk ys ob mm fu ph og ms ye ud mb ip ub oi rl gu dr hr cc tw ' +
   'ft wn nu af hu nn eo vo rv nf xp gn sm fl iz ok nl my gl aw ju oa eq sy ' +
   'sl ps jo lf nv je nk kn gs dy hy ze ks xt bs ik dd pt sk ek zo za zi ja'
-).split(' '));
+).split(' ');
+/** letter -> those that often follow it */
+const FRIENDS = {};
+for (const [first, second] of PAIRS) FRIENDS[first] = (FRIENDS[first] ?? '') + second;
 
 /** How well letter `a` sits next to letter `b`, 0 to 2. */
 export function affinity(a, b) {
   if (!a || !b) return 0;
-  const pair = (x, y) => (FRIENDS.has(x[x.length - 1] + y[0]) ? 1 : 0);
-  return pair(a, b) + pair(b, a);
+  return Number(Boolean(FRIENDS[a.at(-1)]?.includes(b[0]))) + Number(Boolean(FRIENDS[b.at(-1)]?.includes(a[0])));
 }
 
 /**

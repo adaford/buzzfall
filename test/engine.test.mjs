@@ -123,17 +123,42 @@ test('nothing changes for a word that is short, unknown, broken or repeats a til
   assert.ok(topT);
 });
 
-test('longer words leave their last letter behind, charged', () => {
+const along = (n) => Array.from({ length: n }, (_, col) => [col, 0]);
+
+test('a longer word goes, all of it, and a letter beside it gets the power', () => {
   assert.deepEqual([3, 4, 5, 6, 7, 8, 12].map(powerFor),
     [null, 'honey', 'bomb', 'bolt', 'queen', 'queen', 'queen']);
-  const game = board([['r'], ['a'], ['t'], ['e'], ['s']]);
-  const last = game.tileAt(4, 0).id;
-  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]));
-  assert.equal(result.power, 'bomb');
-  assert.deepEqual(letters(game), ['', '', '', '', 's', '', '']);
-  assert.equal(game.tileAt(4, 0).id, last);
+  // Both o and z touch the last letter of the word, and o is the handier one.
+  const game = board([['r', 'e'], ['a'], ['t'], ['e', 'z'], ['s', 'o', 'e']]);
+  const [heir] = ids(game, [[4, 1]]);
+  const result = game.submit(ids(game, along(5)));
+  assert.deepEqual([result.power, result.charged, result.gone.length], ['bomb', heir, 5]);
+  settle(game);
+  assert.deepEqual(letters(game), ['e', '', '', 'z', 'oe', '', '']);
+  assert.deepEqual(game.tiles().filter(({ tile }) => tile.power).map(({ tile }) => tile.id), [heir]);
   assert.equal(game.tileAt(4, 0).power, 'bomb');
   assert.equal(game.s.made.bomb, 1);
+});
+
+test('the power goes to a plain letter that has landed, near or far', () => {
+  const special = [['o', 'honey'], ['o', 'queen'], '*'];
+  const game = board([['c'], ['a'], ['t', special[0]], ['s', special[1], special[2]], ['x', 'e'], ['u'], ['i']]);
+  Object.assign(game.tileAt(4, 0), { what: 'rock', ch: '' });
+  game.tileAt(4, 1).gold = true;
+  game.tileAt(5, 0).y = 3; // still falling
+  const result = game.submit(ids(game, along(4)));
+  assert.equal(game.find(result.charged).tile.ch, 'i');
+  assert.equal(game.find(result.charged).tile.power, 'honey');
+});
+
+test('with no letter left to get it, the next bee brings the power', () => {
+  const game = board([['r'], ['a'], ['t'], ['e'], ['s']]);
+  const result = game.submit(ids(game, along(5)));
+  assert.deepEqual([result.power, result.charged, game.count], ['bomb', null, 0]);
+  assert.equal(game.s.made.bomb, 1);
+  game.events = [];
+  settle(game, 4);
+  assert.deepEqual(game.events.filter(({ type }) => type === 'drop').map(({ power }) => power), ['bomb']);
 });
 
 test('qu is one tile and two letters', () => {
@@ -216,21 +241,15 @@ test('the queen is wild and clears the hive', () => {
   const result = game.submit(path);
   assert.equal(result.extra, COLS * 3 - 3);
   assert.equal(game.count, 0);
-  assert.equal(result.emptied, true);
 });
 
-test('a queen that ends a long word becomes the letter it stood for', () => {
-  const game = board([['h'], ['e'], ['a'], ['r'], [['x', 'queen']]]);
-  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]));
-  assert.equal(result.text, 'heart');
-  assert.deepEqual([game.tileAt(4, 0).ch, game.tileAt(4, 0).power], ['t', 'bomb']);
-});
-
-test('the letter left behind survives the blast from its own word', () => {
-  const game = board([['r'], ['a'], ['t'], [['e', 'bomb']]]);
-  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0], [3, 0]]));
+test('the letter with the new power is not taken by a blast from its own word', () => {
+  const game = board([['r'], ['a', 'x'], ['t', 'x'], [['e', 'bomb'], 'x'], ['i']]);
+  const result = game.submit(ids(game, along(4)));
   assert.equal(result.text, 'rate');
-  assert.deepEqual([game.tileAt(3, 0).ch, game.tileAt(3, 0).power], ['e', 'honey']);
+  settle(game);
+  assert.deepEqual(letters(game).slice(0, 5), ['', 'x', 'x', '', ''], 'the bomb took the two beside it');
+  assert.deepEqual([game.tileAt(2, 0).id, game.tileAt(2, 0).power], [result.charged, 'honey']);
 });
 
 // ------------------------------------------------------------------- levels
@@ -324,18 +343,17 @@ test('a word made during the countdown saves the game', () => {
 });
 
 test('bees that waited fly to the free cells before they let go', () => {
-  // "quit" opens two cells. Here both are in the first column, a word has
-  // started just in time, and the clock has already run out.
+  // STAT on two tiles opens two cells. Here both are in the first column, the
+  // word has started just in time, and the clock has already run out.
   const full = Array.from({ length: COLS }, () => Array(ROWS).fill('x'));
-  [full[0][0], full[0][1], full[1][0]] = ['qu', 'i', 't'];
-  const game = board(full, SMALL, { ...TUNING, stuck: 1e9 });
-  game.s.spawnIn = 0;
-  settle(game, 6);
-  const line = game.s.bees.filter((bee) => bee.waiting);
-  assert.equal(line.length, 2);
-  line[0].col = 0;
+  [full[0][0], full[0][1]] = ['st', 'at'];
+  const game = board(full);
+  const bee = { ch: 'e', power: null, col: 3, in: 0.1, lead: 1, side: 1, waiting: false };
+  game.s.bees = [{ ...bee, id: 900, col: 0 }, { ...bee, id: 901 }];
+  settle(game, 0.5);
+  assert.ok(game.s.full && game.s.bees.every(({ waiting }) => waiting));
   game.s.grace = -0.3;
-  assert.ok(game.submit(ids(game, [[0, 0], [0, 1], [1, 0]])).ok);
+  assert.ok(game.submit(ids(game, [[0, 0], [0, 1]])).ok);
   const drops = [];
   for (let t = 0; t < 0.65; t += 1 / 60) {
     game.events = [];
@@ -448,17 +466,24 @@ test('a game saved by an older version still opens and plays on', () => {
   const old = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 3 }).s));
   old.v = 1; // a new number would throw away every game in progress
   delete old.gifts; // came later, as did the power a bee may carry
+  delete old.asks; // there was one at most, with its text
+  old.ask = { kind: 'ends', letter: 't', text: 'End a word with T', left: 30, time: 45 };
   old.bees = [{ id: 900, ch: 'e', col: 2, in: 0.4, lead: 1, side: 1, waiting: false }];
   const game = Game.restore(SMALL, old);
   settle(game, 5);
   assert.equal(game.find(game.s.columns[2][3].id).tile.power, null);
   assert.deepEqual(game.s.gifts, []);
+  assert.deepEqual(game.s.asks.map(({ kind, need, have }) => [kind, need, have]), [['ends', 1, 0]]);
+  assert.equal(game.s.ask, undefined);
 });
 
 test('damaged or finished saves are refused, not crashed on', () => {
   const good = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 5 }).s));
   assert.ok(Game.restore(SMALL, structuredClone(good)));
+  const ask = { kind: 'ends', letter: 't', need: 1, have: 0, left: 30, time: 45 };
+  assert.ok(Game.restore(SMALL, { ...good, asks: [ask] }));
   for (const bad of [
+    { ...good, asks: [{ ...ask, kind: 'dance' }] }, { ...good, asks: [{ ...ask, have: null }] }, { ...good, asks: 7 },
     null, undefined, 5, 'x', {}, [], { ...good, v: 0 }, { ...good, over: true }, { ...good, columns: [] },
     { ...good, score: 'lots' }, { ...good, level: 0 }, { ...good, bees: null }, { ...good, gifts: ['cake'] },
     { ...good, columns: good.columns.map(() => [{ id: 1, ch: '!', y: 0 }]) },

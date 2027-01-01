@@ -49,17 +49,23 @@ export function remember(changes) {
 
 /**
  * stars   1 to 3 for each finished level, level 1 first
+ * done    what they were for: 1 for the goal, 2 and 4 for the challenges, added
+ *         up. Levels finished before this was kept have 0 or nothing
  * seen    ids of the perks met so far
  * losses  { [level]: times in a row }
  */
-export const progress = { v: 1, stars: [], seen: [], losses: {} };
+export const progress = { v: 1, stars: [], done: [], seen: [], losses: {} };
+
+const BITS = [1, 2, 4];
+const isWhole = (n) => Number.isInteger(n) && n > 0;
 
 function readMap() {
   const map = read(MAP);
   if (!isObject(map)) return null;
   const stars = Array.isArray(map.stars) ? map.stars.map((n) => Math.min(3, Math.max(1, Math.round(n) || 1))) : [];
+  const done = Array.isArray(map.done) ? map.done.map((n) => (isWhole(n) ? n & 7 : 0)) : [];
   const seen = Array.isArray(map.seen) ? map.seen.filter((id) => typeof id === 'string') : [];
-  return { stars, seen, losses: isObject(map.losses) ? map.losses : {} };
+  return { stars, done, seen, losses: isObject(map.losses) ? map.losses : {} };
 }
 Object.assign(progress, readMap());
 
@@ -67,8 +73,9 @@ Object.assign(progress, readMap());
 export function catchUp() {
   const now = readMap();
   if (!now) return;
-  const { stars } = progress;
-  progress.stars = Array.from({ length: Math.max(stars.length, now.stars.length) }, (_, i) => Math.max(stars[i] ?? 0, now.stars[i] ?? 0));
+  const join = (ours, theirs, how) => Array.from({ length: Math.max(ours.length, theirs.length) }, (_, i) => how(ours[i] ?? 0, theirs[i] ?? 0));
+  progress.stars = join(progress.stars, now.stars, Math.max);
+  progress.done = join(progress.done, now.done, (a, b) => a | b);
   progress.seen = [...new Set([...progress.seen, ...now.seen])];
 }
 
@@ -83,12 +90,30 @@ export const starsOf = (level) => progress.stars[level - 1] ?? 0;
 export const allStars = () => progress.stars.reduce((sum, n) => sum + n, 0);
 export const lossesOn = (level) => Number(progress.losses[level]) || 0;
 
-/** Returns whether it was the first time. */
+/** Which of its three stars a level has given: [goal, first challenge, second]. */
+export function starsFor(level) {
+  const known = BITS.map((bit) => Boolean((progress.done[level - 1] ?? 0) & bit));
+  const n = starsOf(level);
+  // Of a level finished long ago only the number is known: say it was the first ones.
+  return known.filter(Boolean).length < n ? known.map((is, i) => is || i < n) : known;
+}
+
+/** Has the player done a challenge of a level yet? */
+export const knowsStars = () => progress.done.some((mask) => mask & 6);
+
+/**
+ * @param {boolean[]} stars which ones were earned this time: a star that was
+ *   missing can be added later
+ * @returns {boolean} whether it was the first time
+ */
 export function finished(level, stars) {
   catchUp();
   const next = nextLevel();
   if (level > next) return false;
-  progress.stars[level - 1] = Math.max(starsOf(level), stars);
+  const all = starsFor(level).map((had, i) => had || stars[i]);
+  while (progress.done.length < level) progress.done.push(0);
+  progress.done[level - 1] = all.reduce((mask, is, i) => mask | (is ? BITS[i] : 0), 0);
+  progress.stars[level - 1] = all.filter(Boolean).length;
   delete progress.losses[level];
   saveMap();
   return level === next;

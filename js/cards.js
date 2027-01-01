@@ -2,12 +2,13 @@
 // instructions and the perk book.
 
 import { play } from './audio.js';
+import { challengeText } from './challenges.js';
 import { POWERS } from './engine.js';
-import { goalText } from './goals.js';
+import { clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { PERKS, describe } from './perks.js';
-import { $, BIG_STAR, number, tilePicture } from './pictures.js';
-import { progress } from './store.js';
+import { $, BIG_STAR, number, task, tilePicture } from './pictures.js';
+import { knowsStars, progress } from './store.js';
 
 const POWER_TEXT = {
   honey: ['4 letters', 'Honey: double points'],
@@ -20,13 +21,10 @@ const REEL = 9; // badges that roll past before the right one
 /** A perk as it might be on a level: with a letter, if it has one. */
 const example = (id) => (PERKS[id].letters ? `${id}:${PERKS[id].letters[0]}` : id);
 const anyPerk = () => example(Object.keys(PERKS)[Math.floor(Math.random() * Object.keys(PERKS).length)]);
-/** The three stars, each with what it is for. */
-const starLine = (n) => ['Goal', '1 challenge', '2 challenges']
-  .map((what, i) => `<div><span${i < n ? ' class="on"' : ''}>${BIG_STAR}</span><small>${what}</small></div>`).join('');
-/** Has the player ever earned a star with a challenge? */
-export const knowsStars = () => progress.stars.some((n) => n > 1);
-/** The long ones break where they read best, and so that no gap is left beside the icon. */
-const goalLine = (goal) => `${icon(goal.type, goal.word?.[0])}<span>${goalText(goal).replace(/ (letters of|with|on honey)/, '<br>$1')}</span>`;
+/** What each of the three stars of a level is for. */
+const conditions = ({ goal, asks }) => [goalText(goal), ...asks.map(challengeText)];
+const kindOf = (i) => (i ? 'ask' : 'goal');
+const goalLine = (goal) => `${icon(goal.type, goal.words?.[0][0])}<span>${goalText(goal)}</span>`;
 
 function perkLines(perks, { fresh = [], reels = false } = {}) {
   return perks.map((perk) => {
@@ -44,26 +42,24 @@ let spin = 0; // goes up to stop the reels
 /**
  * @param {object} stage from levels.js, with `help` for someone who is stuck
  * @param {object} options
- * @param {number} options.stars
+ * @param {boolean[]} options.stars which ones it has given before
  * @param {boolean} options.reels roll the perks in
  * @param {number} [options.other] the level of a game that playing this one ends
  */
 export function level(stage, { stars, reels, other }) {
-  const { n, hard, goal, perks, help = [] } = stage;
+  const { n, hard, perks, help = [] } = stage;
   const fresh = perks.map((perk) => describe(perk).id).filter((id) => !progress.seen.includes(id));
   $('card').classList.toggle('hard', hard);
   $('card-title').textContent = hard ? `Hard level ${n}` : `Level ${n}`;
-  $('card-stars').innerHTML = starLine(stars);
-  $('card-goal').innerHTML = goalLine(goal);
+  $('card-todo').innerHTML = conditions(stage).map((text, i) => task(kindOf(i), text, { done: stars[i] })).join('');
   $('card-perks').innerHTML = perkLines(perks, { fresh, reels });
   const tips = [
-    n === 1 && !help.length && 'Drag across touching letters, then let go.',
+    !knowsStars() && 'The goal ends the level, so do the purple ones on the way!',
     help.length && 'A Queen will come when the hive fills up.',
     other && `This ends your game of level ${other}.`,
   ].filter(Boolean);
   $('card-tip').innerHTML = tips.join('<br>');
   $('card-tip').hidden = !tips.length;
-  $('card-how').hidden = knowsStars() || perks.length + tips.length > (innerHeight < 640 ? 2 : 3); // where there is room
   stopReels();
   if (reels) roll(perks);
 }
@@ -96,9 +92,21 @@ function roll(perks) {
 
 // ------------------------------------------------------------- the pause
 
+/** How far along something to do is, in a few characters. */
+function soFar({ type, kind, have, need }) {
+  if (type === 'hold') return `${clock(need - have)} left`;
+  if (kind === 'score' || type === 'score') return `${number(have)}`;
+  return need > 1 ? `${Math.floor(have)}/${need}` : '';
+}
+
 export function pause({ s }) {
   $('paused-title').textContent = s.stage ? `Level ${s.stage.n}` : 'Paused';
-  $('paused-goal').innerHTML = s.stage ? goalLine(s.goal) : `Level ${s.level}`;
+  $('paused-todo').innerHTML = s.stage ? conditions(s).map((text, i) => {
+    const what = i ? s.asks[i - 1] : s.goal;
+    return task(kindOf(i), text, { done: what.done, count: what.done ? icon('check') : soFar(what) });
+  }).join('') : '';
+  $('paused-goal').hidden = Boolean(s.stage);
+  $('paused-goal').innerHTML = `Level ${s.level}`;
   $('paused-perks').innerHTML = perkLines(s.stage?.perks ?? []);
   $('quit').textContent = s.stage ? 'Map' : 'Main menu';
 }
@@ -109,15 +117,20 @@ const WELL_DONE = ['Well done!', 'Bee-autiful!', 'Un-bee-lievable!'];
 
 /**
  * The stars, the score and the rank come in one by one, so they start empty.
+ * @param {object} state of the game
  * @param {object} news
- * @param {number} news.stars
+ * @param {boolean[]} news.stars which ones were earned just now
+ * @param {boolean[]} news.before which ones the level had given before
  * @param {number} news.world the number of the world this was the end of, or 0
  * @param {string} news.rank a new rank, if there is one
  * @param {string} news.note
  */
-export function won({ stars, world, rank, note }) {
-  $('won-title').textContent = world ? `World ${world} done!` : WELL_DONE[stars - 1];
-  $('won-stars').innerHTML = starLine(0);
+export function won({ s }, { stars, before, world, rank, note }) {
+  $('won-title').textContent = world ? `World ${world} done!` : WELL_DONE[stars.filter(Boolean).length - 1];
+  $('won-stars').innerHTML = conditions(s).map((text, i) => {
+    const has = stars[i] || before[i];
+    return `<div class="${kindOf(i)}${has ? '' : ' missed'}"><span${has && !stars[i] ? ' class="on"' : ''}>${BIG_STAR}</span><small>${text}</small></div>`;
+  }).join('');
   $('won-score').textContent = '0';
   $('won-rank').className = 'rank';
   $('won-rank').innerHTML = rank ? `${icon('crown')}<span><small>New rank</small>${rank}</span>` : '';
@@ -127,9 +140,9 @@ export function won({ stars, world, rank, note }) {
 }
 
 const SO_FAR = {
-  hold: ({ have }) => `You held out for ${Math.floor(have)} seconds.`,
+  hold: ({ have }) => `You held out for ${clock(Math.floor(have))}.`,
   score: ({ have, need }) => `You had ${number(have)} of ${number(need)} points.`,
-  wax: ({ have, need }) => `${need - have} ${need - have === 1 ? 'cell' : 'cells'} to go.`,
+  wax: ({ have, need }) => `${need - have} left to clear.`,
 };
 
 export function lost({ s }, why, tip) {

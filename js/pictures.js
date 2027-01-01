@@ -19,8 +19,12 @@ export function again(el, name) {
   el.classList.add(name);
 }
 
-/** Three stars with the first n of them lit. */
-export const starRow = (n) => [1, 2, 3].map((i) => `<span${i <= n ? ' class="on"' : ''}>${icon('star')}</span>`).join('');
+/**
+ * Something to do on a level, with its star: a row of the panel on the board and
+ * of the cards. `kind` is 'goal' or 'ask', as they have their own colours.
+ */
+export const task = (kind, text, { done = false, count = '' } = {}) => (
+  `<div class="task ${kind}${done ? ' done' : ''}"><i class="fill"></i><span class="mark">${icon('star')}</span><b>${text}</b><span class="count">${count}</span></div>`);
 
 const STAR = 'M12 3 14.94 8.75 21.32 9.77 16.76 14.35 17.76 20.73 12 17.8 6.24 20.73 7.24 14.35 2.68 9.77 9.06 8.75z';
 

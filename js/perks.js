@@ -109,7 +109,7 @@ export const PERKS = {
   five: { name: 'High Five', kind: 'bad', text: 'Words need 5 letters or more.', groups: ['length'], rules: { min: 5 } },
   single: { name: 'Single File', kind: 'bad', text: 'Each letter must touch the one before.', groups: ['path'], rules: { inLine: true } },
   noends: { name: 'No S Endings', kind: 'bad', text: 'Words can’t end in S.', groups: ['ends'], rules: { noEnd: 's' } },
-  nopower: { name: 'Power Cut', kind: 'bad', text: 'Long words leave no power letters.', groups: ['powers'], rules: { powers: false } },
+  nopower: { name: 'Power Cut', kind: 'bad', text: 'Long words make no power letters.', groups: ['powers'], rules: { powers: false } },
   low: { name: 'Low Ceiling', kind: 'bad', text: 'The hive is two rows shorter.', groups: ['size'], rules: { rows: 6 } },
   narrow: { name: 'Narrow Hive', kind: 'bad', text: 'The outer columns are closed.', groups: ['size', 'rows'], rules: { closed: 1 } },
   crowded: { name: 'Full House', kind: 'bad', text: 'The hive starts almost full.', groups: ['size', 'crowd'], rules: { startRows: 6 } },

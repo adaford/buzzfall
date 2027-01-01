@@ -1,160 +1,229 @@
-// Challenges: small extra goals, one at a time. Doing one blows up most of the
-// hive and earns a star.
+// Challenges: small extra goals. Doing one blows up most of the hive.
 //
-// A challenge is plain JSON, as it is saved with the game: { kind, text, left,
-// time } and whatever its kind needs. None is ever offered that the letters on
-// the board cannot do, nor one that nearly every word would do.
+// A level has two, known before it starts, and each gives a star. They are
+// written beside its goal: "ends n 3" is "End 3 words with N". The endless game
+// has no stars. It brings one challenge at a time, against the clock, and picks
+// it to suit the letters on the board.
+//
+// A challenge is plain JSON, as it is saved with the game: { kind, need, have }
+// and whatever its kind needs.
 
 import { TOPICS, fitsTopic } from './topics.js';
 
 const VOWELS = /[aeiou]/g;
+const POWER_NAMES = { honey: 'Honey letter', bomb: 'Bomb letter', bolt: 'Lightning letter', queen: 'Queen' };
+const NUMBERS = ['', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
 const upper = (letters) => letters.toUpperCase();
-const a = (letter) => `${/[aefhilmnorsx]/.test(letter) ? 'an' : 'a'} ${upper(letter)}`;
-const POWER_TEXT = { honey: 'Use a Honey letter', bomb: 'Set off a Bomb', bolt: 'Set off Lightning' };
+const an = (letter) => `${/[aefhilmnorsx]/.test(letter) ? 'an' : 'a'} ${upper(letter)}`;
+/** "a word" or "3 words". */
+const some = (need, what = 'word') => (need > 1 ? `${need} ${what}s` : `a ${what}`);
+const times = (need) => (need > 1 ? ` ×${need}` : '');
 
 /**
- * weight  how often it comes up
- * make    what to ask for, as an object, or null when it makes no sense now
- * text    what the player reads: short, it has to fit beside the goal
- * met     does this word do it? `play` is what Game.preview returns
+ * text    what the player reads: short, as it stays in sight on a phone
+ * met     how much a word does for it. Mostly that is true or false. `play` is
+ *         what Game.preview returns
+ * about   what `met` looks at: the letters of the word, its length, or all that
+ *         its blasts take along
+ * fields  what a level writes after the name of the kind, before the amount
+ * make    what to ask for in the endless game, or null when it makes no sense
+ *         now. Kinds without this are for levels only
+ * weight  how often it comes up there
  */
 const KINDS = {
   length: {
-    weight: 6,
-    make: (game) => ({ n: game.oneOf([5, 6, 6, 7, 7, 8, 8]) }),
-    text: ({ n }) => `Spell ${n}+ letters`,
+    text: ({ n, need }) => `Spell ${some(need)} of ${n}+ letters`,
     met: ({ n }, { text }) => text.length >= n,
+    about: 'length',
+    fields: ['n'],
+    make: (game) => ({ n: game.oneOf([5, 6, 6, 7, 7, 8, 8]) }),
+    weight: 6,
   },
   topic: {
-    weight: 6,
-    make: (game) => ({ topic: game.oneOf(Object.keys(TOPICS)) }),
-    text: ({ topic }) => TOPICS[topic].ask,
+    text: ({ topic, need }) => (need > 1 ? `Spell ${need} ${TOPICS[topic].many}` : TOPICS[topic].ask),
     met: ({ topic }, { text }) => fitsTopic(topic, text),
+    about: 'letters',
+    fields: ['topic'],
+    make: (game) => ({ topic: game.oneOf(Object.keys(TOPICS)) }),
+    weight: 6,
   },
   ends: {
-    weight: 5,
-    make: (game) => ({ letter: game.oneOf([...'nnttdrygelkpmh']) }),
-    text: ({ letter }) => `End a word with ${upper(letter)}`,
+    text: ({ letter, need }) => `End ${some(need)} with ${upper(letter)}`,
     met: ({ letter }, { text }) => text.endsWith(letter),
+    about: 'letters',
+    fields: ['letter'],
+    make: (game) => ({ letter: game.oneOf([...'nnttdrygelkpmh']) }),
+    weight: 5,
   },
   starts: {
-    weight: 4,
-    make: (game) => ({ letter: game.oneOf([...'bcdfghlmnoprstwae']) }),
-    text: ({ letter }) => `Start a word with ${upper(letter)}`,
+    text: ({ letter, need }) => `Start ${some(need)} with ${upper(letter)}`,
     met: ({ letter }, { text }) => text.startsWith(letter),
+    about: 'letters',
+    fields: ['letter'],
+    make: (game) => ({ letter: game.oneOf([...'bcdfghlmnoprstwae']) }),
+    weight: 4,
   },
   has: {
-    weight: 3,
-    make: (game) => ({ letter: game.oneOf([...'bcdfghkmpuvwxyzj']) }),
-    text: ({ letter }) => `Use ${a(letter)} in a word`,
+    text: ({ letter, need }) => `Use ${an(letter)} in ${some(need)}`,
     met: ({ letter }, { text }) => text.includes(letter),
+    about: 'letters',
+    fields: ['letter'],
+    make: (game) => ({ letter: game.oneOf([...'bcdfghkmpuvwxyzj']) }),
+    weight: 3,
   },
   chunk: {
-    weight: 3,
-    make: (game) => ({ chunk: game.oneOf(['th', 'ch', 'sh', 'st', 'ea', 'ou', 'ing', 'er', 'ed', 'tr', 'ai', 'ck', 'll']) }),
-    text: ({ chunk }) => `Use ${upper(chunk)} in a word`,
+    text: ({ chunk, need }) => `Use ${upper(chunk)} in ${some(need)}`,
     met: ({ chunk }, { text }) => text.includes(chunk),
+    about: 'letters',
+    fields: ['chunk'],
+    make: (game) => ({ chunk: game.oneOf(['th', 'ch', 'sh', 'st', 'ea', 'ou', 'ing', 'er', 'ed', 'tr', 'ai', 'ck', 'll']) }),
+    weight: 3,
   },
   twice: {
-    weight: 2,
-    make: (game) => ({ letter: game.oneOf([...'eeaostlnr']) }),
-    text: ({ letter }) => `Use two ${upper(letter)}’s in a word`,
+    text: ({ letter, need }) => `Use two ${upper(letter)}’s in ${some(need)}`,
     met: ({ letter }, { text }) => text.split(letter).length > 2,
+    about: 'letters',
+    fields: ['letter'],
+    make: (game) => ({ letter: game.oneOf([...'eeaostlnr']) }),
+    weight: 2,
   },
   double: {
-    weight: 2,
-    make: () => ({}),
-    text: () => 'Double letter, like EE',
+    text: ({ need }) => (need > 1 ? `Use a double letter in ${need} words` : 'Use a double letter, like EE'),
     met: (_, { text }) => /(.)\1/.test(text),
+    about: 'letters',
+    fields: [],
+    make: () => ({}),
+    weight: 2,
   },
   same: {
-    weight: 2,
-    make: () => ({}),
-    text: () => 'Same first and last letter',
+    text: ({ need }) => `Same first and last letter${times(need)}`,
     met: (_, { text }) => text[0] === text.at(-1),
+    about: 'letters',
+    fields: [],
+    make: () => ({}),
+    weight: 2,
   },
   mirror: {
-    weight: 1,
-    make: () => ({}),
-    text: () => 'Same backwards, like MOM',
+    text: ({ need }) => `Same backwards, like MOM${times(need)}`,
     met: (_, { text }) => text === [...text].reverse().join(''),
+    about: 'letters',
+    fields: [],
+    make: () => ({}),
+    weight: 1,
   },
   vowels: {
-    weight: 2,
-    make: (game) => ({ n: game.oneOf([3, 3, 4]) }),
-    text: ({ n }) => `Use ${n} vowels in a word`,
+    text: ({ n, need }) => `Use ${n} vowels in ${some(need)}`,
     met: ({ n }, { text }) => (text.match(VOWELS)?.length ?? 0) >= n,
+    about: 'letters',
+    fields: ['n'],
+    make: (game) => ({ n: game.oneOf([3, 3, 4]) }),
+    weight: 2,
   },
   without: {
-    weight: 2,
-    make: (game) => ({ no: game.oneOf([...'eeas']), n: game.oneOf([5, 5, 6]) }),
-    text: ({ no, n }) => `${n}+ letters with no ${upper(no)}`,
+    text: ({ no, n, need }) => (need > 1 ? `Spell ${need} words of ${n}+ with no ${upper(no)}` : `Spell ${n}+ letters with no ${upper(no)}`),
     met: ({ no, n }, { text }) => text.length >= n && !text.includes(no),
+    about: 'letters',
+    fields: ['no', 'n'],
+    make: (game) => ({ no: game.oneOf([...'eeas']), n: game.oneOf([5, 5, 6]) }),
+    weight: 2,
   },
   longer: {
-    weight: 2,
-    make: ({ s: { longest } }) => (longest.length > 3 && longest.length < 8 ? { word: longest } : null),
     text: ({ word }) => `Spell longer than ${upper(word)}`,
     met: ({ word }, { text }) => text.length > word.length,
+    about: 'length',
+    fields: ['word'],
+    make: ({ s: { longest } }) => (longest.length > 3 && longest.length < 8 ? { word: longest } : null),
+    weight: 2,
   },
   points: {
-    weight: 2,
+    text: ({ n, need }) => `Make ${NUMBERS[need]} ${n}-point word${need > 1 ? 's' : ''}`,
+    met: ({ n }, { points, times: by, total = points * by }) => total >= n,
+    about: 'blasts',
+    fields: ['n'],
     make: (game) => ({ n: game.oneOf([120, 150, 200, 250, 300, 400]) }),
-    text: ({ n }) => `Make a ${n}-point word`,
-    met: ({ n }, { points, times }) => points * times >= n,
+    weight: 2,
   },
+  /** Counts the ones that other blasts set off too. */
   power: {
-    weight: 3,
+    text: ({ power, need }) => `Use ${some(need, POWER_NAMES[power])}`,
+    met: ({ power }, { spots, gone = spots }) => gone.filter(({ tile }) => tile.power === power).length,
+    about: 'blasts',
+    fields: ['power'],
     make: (game) => {
-      const powers = game.tiles().map(({ tile }) => tile.power).filter((power) => power in POWER_TEXT);
+      const powers = game.tiles().map(({ tile }) => tile.power).filter((power) => power && power !== 'queen');
       return powers.length ? { power: game.oneOf(powers) } : null;
     },
-    text: ({ power }) => POWER_TEXT[power],
-    met: ({ power }, { spots }) => spots.some(({ tile }) => tile.power === power),
+    weight: 3,
   },
-  /** One letter turns to gold. The engine picks another if a blast takes it. */
+  /** One letter at a time is golden. The engine picks another when it has gone. */
   gold: {
-    weight: 4,
+    text: ({ need }) => (need > 1 ? `Use ${need} golden letters` : 'Use the golden letter'),
+    met: ({ id }, { spots }) => spots.some(({ tile }) => tile.gold || tile.id === id),
+    fields: [],
     make: (game) => {
-      const plain = game.tiles().filter(({ tile, row }) => !tile.what && !tile.ice && !tile.power && !tile.hidden && game.isSettled(tile, row));
+      const plain = game.tiles().filter((spot) => game.isPlain(spot));
       return plain.length ? { id: game.oneOf(plain).tile.id } : null;
     },
-    begin: ({ id }, game) => { game.find(id).tile.gold = true; },
-    text: () => 'Use the golden letter',
-    met: ({ id, left }, { spots }) => spots.some(({ tile }) => (left === undefined ? tile.id === id : tile.gold)),
+    weight: 4,
   },
   /** Needs quick fingers rather than the right letters, so any short word has to count. */
   quick: {
-    weight: 3,
+    text: ({ n, seconds }) => `Make ${n} words in ${seconds} seconds`,
+    met: (ask, _, { s }) => quickWords(ask, s).length >= ask.n - 1,
+    fields: ['n', 'seconds'],
     make: (game) => {
       const { rules, s } = game;
       if (rules.rhythm === 'turns' || rules.min > 3 || rules.odd !== null || rules.must || rules.backwards) return null;
-      return { n: 4, seconds: game.oneOf(s.stage?.n <= 20 ? [14, 16] : [10, 12, 14]), since: s.time };
+      return { n: 4, seconds: game.oneOf([10, 12, 14]), since: s.time };
     },
-    text: ({ n, seconds }) => `${n} words in ${seconds} seconds`,
-    met: (ask, _, { s }) => quickWords(ask, s).length >= ask.n - 1,
+    weight: 3,
+  },
+  clear: {
+    text: ({ n }) => `Clear ${n} letters with one word`,
+    met: ({ n }, { gone = [] }) => gone.length >= n,
+    about: 'blasts',
+    fields: ['n'],
+  },
+  /** The engine keeps `have` level with the score, as words are not all that scores. */
+  score: {
+    text: ({ need }) => `Score ${need.toLocaleString('en-US')} points`,
+    met: ({ need, have }, { total = 0 }, { s }) => (s.score + total >= need ? need - have : 0),
+    about: 'blasts',
+    fields: [],
   },
 };
 
 /** When the words were made that count towards a quick challenge just now. */
-export const quickWords = ({ seconds, since }, { time, times }) => times.filter((at) => at >= since && at > time - seconds);
+export const quickWords = ({ seconds, since = 0 }, { time, times: made }) => made.filter((at) => at >= since && at > time - seconds);
 
 export const kinds = Object.keys(KINDS);
 
-/** Would this word do it? */
-export const isMet = (ask, play, game) => KINDS[ask.kind].met(ask, play, game);
+/** How much this word does for a challenge: 0 when it does nothing. */
+export const doesFor = (ask, play, game) => Number(KINDS[ask.kind].met(ask, play, game));
+
+/** What decides it: 'letters', 'length', 'blasts' or, when it is none of these, undefined. */
+export const isAbout = ({ kind }) => KINDS[kind].about;
+
+export const challengeText = (ask) => KINDS[ask.kind].text(ask);
+
+/** Read one as a level writes it: "ends n 3". Without an amount it is asked for once. */
+export function parseChallenge(text) {
+  const [kind, ...values] = text.split(' ');
+  const { fields } = KINDS[kind];
+  const details = fields.map((field, i) => [field, Number(values[i]) || values[i]]);
+  return { kind, ...Object.fromEntries(details), need: Number(values[fields.length] ?? 1) };
+}
 
 /** The share of the words on the board that may do a challenge: it gets harder. */
-function band(game) {
-  const { stage, level } = game.s;
-  const far = stage ? stage.n : level * 8;
-  if (far <= 10) return [0.04, 0.25];
-  if (far <= 40) return [0.02, 0.15];
-  if (far <= 90) return [0.01, 0.1];
+function band({ s: { level } }) {
+  if (level < 2) return [0.04, 0.25];
+  if (level < 6) return [0.02, 0.15];
+  if (level < 12) return [0.01, 0.1];
   return [0.006, 0.07];
 }
 
-/** A new challenge for the game as it stands, or null if none fits just now. */
+/** A new challenge for an endless game as it stands, or null if none fits just now. */
 export function pickChallenge(game) {
   const { s } = game;
   // Only words that everyone knows: a challenge must not rest on an odd one.
@@ -164,32 +233,25 @@ export function pickChallenge(game) {
   if (plays.length < 4) return null;
 
   const [low, high] = band(game);
-  const choices = kinds.filter((kind) => !s.asked.slice(-3).includes(kind));
+  const choices = kinds.filter((kind) => KINDS[kind].make && !s.asked.slice(-3).includes(kind));
   const weight = choices.reduce((sum, kind) => sum + KINDS[kind].weight, 0);
+  const begin = (ask) => ({ ...ask, time: 45, left: 45 });
   let nearest = null;
   for (let i = 0; i < 60; i++) {
     let roll = game.random() * weight;
     const kind = choices.find((name) => (roll -= KINDS[name].weight) < 0) ?? choices[0];
     const made = KINDS[kind].make(game);
     if (!made) continue;
-    const ask = { kind, ...made };
+    const ask = { kind, ...made, need: 1, have: 0 };
     if (kind === 'quick') { // the letters cannot tell how hard this one is
       if (i) continue;
-      return begin(ask, game);
+      return begin(ask);
     }
-    const share = plays.filter((play) => isMet(ask, play, game)).length / plays.length;
+    const share = plays.filter((play) => doesFor(ask, play, game)).length / plays.length;
     if (!share) continue;
     const miss = Math.max(low / share, share / high, 1);
     if (!nearest || miss < nearest.miss) nearest = { ask, miss };
     if (miss === 1) break;
   }
-  return nearest && nearest.miss < 3 ? begin(nearest.ask, game) : null;
-}
-
-function begin(ask, game) {
-  const { begin: start, text } = KINDS[ask.kind];
-  start?.(ask, game);
-  const { stage } = game.s;
-  const time = stage && stage.n <= 10 ? 60 : 45;
-  return { ...ask, text: text(ask), time, left: time };
+  return nearest && nearest.miss < 3 ? begin(nearest.ask) : null;
 }
