@@ -651,7 +651,10 @@ export class Renderer {
       const wobble = Math.sin(this.time * 3.4 + tile.id) * 0.035;
       sx *= 1 + wobble;
       sy *= 1 - wobble;
-    } else if (tile.what === 'baby') turn += Math.sin(this.time * 2.2 + tile.id) * 0.05;
+    } else if (tile.what === 'baby') {
+      const itch = this.calm ? 0 : clamp((tile.waits ?? 0) / 6 - 1); // it is about to wriggle past the last letter
+      turn += Math.sin(this.time * 2.2 + tile.id) * 0.05 + Math.sin(this.time * 17) * 0.17 * itch;
+    }
     const hurry = tile.tick < 6 ? 1 - tile.tick / 6 : 0;
     if (hurry && !this.calm) turn += Math.sin(this.time * (24 + hurry * 20)) * 0.05 * hurry;
 

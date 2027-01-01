@@ -50,6 +50,7 @@ let drag = null; // the letters picked so far
 let look = null; // what they spell
 let pointer = null; // the finger being followed
 let last = null; // its previous position
+let refused = null; // the letter under it, when that does not touch the last one
 let idle = 0; // seconds since the last word
 let hint = null;
 let guide = null;
@@ -413,7 +414,8 @@ function restart() {
 }
 
 function keepScore({ score }) {
-  remember({ best: Math.max(record.best, score), games: record.games + 1 });
+  catchUp(); // the progress may have been reset in another window
+  remember({ best: score, games: record.games + 1 }); // that keeps the better one
 }
 
 // ------------------------------------------------------------ how it ends
@@ -564,7 +566,17 @@ function dropPath() {
 function touchAt(x, y) {
   const hit = renderer.tileNear(game, x, y, drag.path.length ? 0.43 : 0.62);
   const change = hit && drag.touch(hit.tile.id, hit.distance < 0.28);
-  if (change) changed(change);
+  if (hit?.tile.id !== refused) refused = null;
+  if (change === 'far') refuse(hit.tile.id);
+  else if (change) changed(change);
+}
+
+/** A letter that does not touch the last one says no, once each time the finger comes to it. */
+function refuse(id) {
+  if (refused) return;
+  refused = id;
+  renderer.showWrong([id]);
+  renderer.onPick(drag.path.at(-1)); // this is the one to go on from
 }
 
 /** Follow the finger in small steps, so a quick swipe skips nothing. */
@@ -581,7 +593,7 @@ function moveTo(x, y) {
 }
 
 function letGo() {
-  const ids = drag.path;
+  const { path: ids, missed } = drag;
   pointer = last = null;
   drag = new Drag(game);
   look = null;
@@ -593,7 +605,8 @@ function letGo() {
   if (!result.ok) {
     play(result.strict ? 'strict' : 'bad');
     renderer.showWrong(ids);
-    hud.refuseWord(result.strict ? `${result.why} +${game.rules.strict} letters` : result.why);
+    const why = missed ? 'Letters must touch' : result.why;
+    hud.refuseWord(result.strict ? `${why} +${game.rules.strict} letters` : why);
     return;
   }
   idle = 0;
@@ -616,7 +629,8 @@ function letGo() {
       : [renderer.spot(result.spots.at(-1))];
   }
   const { power } = result;
-  if (power && !result.boom && !record.taught.includes(power)) { // with a boom there is too much to see: next time
+  const isCalm = !result.boom && !result.levels && !game.s.over; // or there is too much else to see: next time
+  if (power && isCalm && !record.taught.includes(power)) {
     remember({ taught: [...record.taught, power] });
     const [name, use] = FIRST[power];
     renderer.announce(`${lettersFor(power, game.rules)} letters: ${name}`, use, { size: 34, life: 2.6, delay: 0.5 });
@@ -777,7 +791,7 @@ function showSound() {
 function help(dt) {
   idle += dt; // also while a finger is down: trying wrong words is being stuck
   if (pointer !== null) return;
-  const present = (ids) => ids.every((id) => game.find(id));
+  const present = (ids) => game.preview(ids).ok; // its letters may have moved or changed
   // First ever word: a fingertip shows the move. After that, a nudge at most.
   if (!record.games && !progress.stars.length && !game.s.words) {
     if (guide) guide.age += dt;
@@ -790,7 +804,7 @@ function help(dt) {
   if (hint) {
     hint.age += dt;
     if (hint.age > 3.2 || !present(hint.ids)) hint = null;
-  } else if (idle > (game.s.full ? Math.min(5, game.rules.hintAfter) : game.rules.hintAfter)) {
+  } else if (!renderer.slides.size && idle > (game.s.full ? Math.min(5, game.rules.hintAfter) : game.rules.hintAfter)) {
     const ids = game.hint();
     hint = ids && { ids, age: 0 };
     if (!hint) idle = 0; // nothing to find: look again later, not every frame

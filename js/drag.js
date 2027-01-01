@@ -8,12 +8,14 @@ export class Drag {
   constructor(game) {
     this.game = game;
     this.path = []; // tile ids, in the order they spell
+    this.missed = false; // a letter was left out, as it does not touch the last one
   }
 
   /**
    * The finger has reached a tile.
    * @param {boolean} [isFirm] it is right on the tile, not just brushing past
-   * @returns {'pick' | 'unpick' | null} what that did, if anything
+   * @returns {'pick' | 'unpick' | 'far' | null} what that did, if anything. A
+   *   letter that does not touch the last one is too far, and stays out
    */
   touch(id, isFirm = true) {
     const { game, path } = this;
@@ -21,7 +23,11 @@ export class Drag {
     game.reveal(id);
     const at = path.indexOf(id);
     if (at === -1) {
-      if (path.length && !touching(game.find(path.at(-1)), game.find(id))) return null;
+      if (path.length && !touching(game.find(path.at(-1)), game.find(id))) {
+        if (!isFirm) return null;
+        this.missed = true;
+        return 'far';
+      }
       path.push(id);
       return 'pick';
     }

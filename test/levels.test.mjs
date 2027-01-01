@@ -667,6 +667,22 @@ test('baby bees come one at a time, ride on the letters and leave through the fl
   assert.equal(letters(blast).trim(), '<baby>');
 });
 
+test('a baby bee wriggles past its last letter in time, but not from under a finger', () => {
+  const begin = (under) => level([], { goal: { type: 'babies', need: 1 }, columns: [[...under, ['', { what: 'baby' }]], ['a', 'b', 'c']] });
+  const home = (events) => events.some(({ type, by }) => type === 'taken' && by === 'home');
+  const game = begin(['q']);
+  assert.equal(home(run(game, TUNING.wriggle - 1)), false);
+  assert.equal(home(run(game, 2, { path: [game.tileAt(1, 0).id] })), false, 'a word is being spelled');
+  assert.equal(home(run(game, 1)), true);
+  assert.deepEqual([letters(game).trim(), game.s.won], ['q abc', true]);
+
+  const rock = begin([['', { what: 'rock' }]]);
+  assert.equal(home(run(rock, TUNING.wriggle + 1)), true, 'past a rock too');
+  const high = begin(['q', 'x']);
+  run(high, TUNING.wriggle * 3);
+  assert.equal(letters(high).trim(), 'qx<baby> abc', 'two letters are too many');
+});
+
 test('after a win what is left bursts for points', () => {
   const game = level([], { goal: { type: 'words', need: 1 }, columns: [['c', 'x'], ['a', ['x', { power: 'bomb' }]], ['t']] });
   game.submit(ids(game, flat(3)));

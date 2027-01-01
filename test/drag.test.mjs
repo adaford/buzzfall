@@ -50,6 +50,15 @@ test('a letter must touch the last one, not just any of the word', () => {
   assert.equal(slide(board, 'catr'), 'catr', 'the R touches the T');
 });
 
+test('a letter out of reach says so, unless the finger only brushes past', () => {
+  const { game, id } = ring();
+  const drag = new Drag(game);
+  for (const name of 'cat') assert.equal(drag.touch(id[name]), 'pick');
+  assert.deepEqual([drag.touch(id.s, false), drag.missed], [null, false]);
+  assert.deepEqual([drag.touch(id.s), drag.missed], ['far', true]);
+  assert.equal(drag.touch(id.r), 'pick', 'the word goes on from the T');
+});
+
 test('sliding back takes letters off one at a time', () => {
   assert.equal(slide(ring(), 'cata'), 'ca');
   assert.equal(slide(ring(), 'catA'), 'ca', 'in passing too');

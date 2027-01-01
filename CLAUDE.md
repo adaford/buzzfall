@@ -53,6 +53,9 @@ so a push to `main` is a release.
   `js/main.js` turns into pictures and sound.
 - A new perk needs an entry in `js/perks.js`, an icon in `js/icons.js` and, if it
   acts by itself, one in `js/happenings.js`.
+- A letter at the floor touches only two or three others, so few words go through
+  it. Never let a level hang on one of those. That is why a baby bee wriggles past
+  the last letter under it.
 - After a change to the rules, run `node tools/levels.mjs check`. Simulated people
   play every level, and it says which ones are off. `node tools/levels.mjs write 21 22`
   makes those again: how much is asked, how fast the bees are, and the challenges. At

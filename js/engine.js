@@ -67,6 +67,9 @@ export const TUNING = {
   askNext: 12,
   helpAt: 0.7, // how full the hive is when help comes for someone who keeps losing
   stuck: 1, // seconds without anything to spell before the hive is shuffled
+  // Seconds on its last letter before a baby bee wriggles past. At the floor a
+  // letter touches few others, so often no word goes through it.
+  wriggle: 12,
   tick: 22, // seconds to use a ticking letter
   fickle: 4, // seconds between changes of a fickle one
 };
@@ -1007,7 +1010,7 @@ export class Game {
     if (!s.stage) this.#askNext(dt, path);
     this.#gild(dt, path);
     if (s.goal) {
-      this.#sendHome();
+      this.#sendHome(dt, path);
       this.#onGoal('onTime', dt);
       if (s.over) return;
     }
@@ -1117,12 +1120,20 @@ export class Game {
     this.shuffle('stuck');
   }
 
-  /** Baby bees that have reached the floor leave the hive. */
-  #sendHome() {
-    const { s } = this;
+  /** A baby bee on the floor leaves the hive. One with a single letter left under it gets past that in time. */
+  #sendHome(dt, path) {
+    const { s, tuning } = this;
     if (s.goal.type !== 'babies') return;
     for (const { tile, col, row } of this.tiles()) {
-      if (tile.what !== 'baby' || row || tile.y > 0.02) continue;
+      if (tile.what !== 'baby') continue;
+      if (row === 1 && this.isSettled(tile, row)) {
+        tile.waits = (tile.waits ?? 0) + dt;
+        if (tile.waits < tuning.wriggle || path.length) continue;
+        const column = s.columns[col];
+        [column[0], column[1]] = [column[1], column[0]];
+        this.#changes++;
+      }
+      if (row || tile.y > 0.02) continue;
       this.take({ tile, col, row }, 'home');
       this.#onGoal('onHome', tile);
       if (s.over) return;
