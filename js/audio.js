@@ -289,9 +289,6 @@ const SOUNDS = {
   },
 
   // ------------------------------------------------------------------ powers
-  honey: (at = 0) => {
-    for (let i = 0; i < 4; i++) tone(pitch(8 + i), { at: at + i * 0.05, gain: 0.12, length: 0.3 });
-  },
   bomb: (at = 0) => {
     hiss({ at, from: 2400, to: 90, gain: 0.7, length: 0.45 });
     tone(150, { at, to: 38, gain: 0.7, length: 0.42 });

@@ -117,7 +117,7 @@ test('without storage the game goes on for as long as it is open', async () => {
 test('a reset forgets everything but the sound, for good', async () => {
   have([3, 2]);
   const phone = await open();
-  phone.remember({ sound: false, best: 900, games: 4, taught: ['honey'] });
+  phone.remember({ sound: false, best: 900, games: 4, taught: ['bomb'] });
   phone.saveGame('endless', { v: 1 });
   phone.saveGame('level', { v: 1 });
   assert.equal(phone.hasPlayed(), true);

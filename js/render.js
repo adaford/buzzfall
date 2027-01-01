@@ -269,9 +269,8 @@ export class Renderer {
     const mid = spots.reduce((sum, p) => ({ x: sum.x + p.x / spots.length, y: sum.y + p.y / spots.length }), { x: 0, y: 0 });
     const x = clamp(mid.x, 76, this.width - 76);
     const y = Math.max(mid.y - this.cell * 0.5, this.top + 30);
-    const size = clamp(24 + play.length * 2.4 + (play.times > 1 ? 6 : 0), 26, 46);
+    const size = clamp(24 + play.length * 2.4, 26, 46);
     this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 });
-    if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 });
     if (praise && !play.boom) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
   }
 
@@ -291,10 +290,7 @@ export class Renderer {
   }
 
   #blast({ power, col, row }, x, y) {
-    if (power === 'honey') {
-      this.ring(x, y, GLOW.honey, 1.1, { life: 0.45 });
-      this.burst(x, y, ['#ffb327', '#ffd34d', '#ff9d0a'], 16, { round: true, speed: 170, size: 0.13 });
-    } else if (power === 'bomb') {
+    if (power === 'bomb') {
       this.ring(x, y, '#fff', 1.7, { life: 0.34, width: 0.34 });
       this.ring(x, y, GLOW.bomb, 2.1, { life: 0.5, width: 0.2 });
       this.burst(x, y, ['#ff7a3c', '#ffd34d', '#5b4a68', '#fff'], 30, { speed: 330, size: 0.17, life: 0.6 });

@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { challengeText, doesFor, isAbout, parseChallenge } from '../js/challenges.js';
-import { lettersFor } from '../js/engine.js';
+import { LONG, lettersFor, powersWith } from '../js/engine.js';
 import { goalText } from '../js/goals.js';
 import { LEVEL_COUNT, WAX, isHard, levelAt, parseLevel } from '../js/levels.js';
 import { PERKS, goTogether, rulesFor } from '../js/perks.js';
@@ -30,7 +30,7 @@ const FILE = new URL('../js/levels.js', import.meta.url);
 
 /** Made by hand: each shows something new. The challenges are without their amounts. */
 const FIRST = [
-  'words | | length 5, power honey',
+  'words | | length 5, power bomb',
   'words | duos | chunk th, length 6',
   'spell bee honey rose garden flower clover | vowels | topic animal, vowels 4',
   'long 4+ | surge | power bolt, clear',
@@ -72,7 +72,7 @@ const STRICT_ABOUT_WORDS = ['four', 'five', 'odd', 'even', 'must', 'noends', 'no
 const GOAL_WEIGHTS = { words: 2.2, long: 1.8, score: 1.6, spell: 2.4, powers: 1.6, wax: 2.6, babies: 2.2, hold: 1.2 };
 function isGoalFor(name, n, perks) {
   const has = (...ids) => perks.some((perk) => ids.includes(idOf(perk)));
-  if (name === 'powers') return !has('nopower', 'surge', 'four', 'five', 'even'); // none, or one with every word
+  if (name === 'powers') return !has('nopower', 'five'); // none, or one with every word
   if (name === 'hold') return n >= 20 && !has('turns', 'slow', 'sunset', 'freeze', 'tidy');
   if (name === 'babies') return !has('rising');
   if (name === 'spell') return !has('missing', 'friendly', 'must', 'thief');
@@ -166,10 +166,10 @@ function draft() {
     };
 
     const goalFor = (perks) => {
-      const [last] = recent(({ goal }) => goal.split(' ')[0], n, 1);
-      const lately = recent(({ goal }) => goal.split(' ')[0], n, 3);
+      const [last] = recent(({ goal }) => sortOf(goal), n, 1);
+      const lately = recent(({ goal }) => sortOf(goal), n, 3);
       const type = weighted(random, Object.keys(GOAL_WEIGHTS), (name) => {
-        if (name === last || (name !== 'words' && lately.includes(name))) return 0;
+        if (sortOf(name) === last || (name !== 'words' && lately.includes(sortOf(name)))) return 0;
         return isGoalFor(name, n, perks) ? GOAL_WEIGHTS[name] : 0;
       });
       if (type === 'long') return `long ${rulesFor(perks).min === 5 || perks.includes('even') || (n > 60 && random() < 0.35) ? 6 : 5}+`;
@@ -348,7 +348,7 @@ function candidates(n, { goal, perks }, topics) {
   const random = randomFrom(n * 1409 + 11);
   const rules = rulesFor(perks);
   const [type] = goal.split(' ');
-  const size = type === 'long' ? parseInt(goal.split(' ').at(-1), 10) : rules.min;
+  const size = type === 'long' ? parseInt(goal.split(' ').at(-1), 10) : type === 'powers' ? LONG : rules.min;
   const comes = (letters) => [...letters].every((ch) => !rules.missing.includes(ch) && (!rules.only || rules.only.includes(ch)));
   const all = [
     ...[5, 6, 7, 8, 9].filter((length) => length > size).map((length) => `length ${length}`),
@@ -357,7 +357,7 @@ function candidates(n, { goal, perks }, topics) {
     ...CHUNKS.filter(comes).map((chunk) => `chunk ${chunk}`),
     'double', 'same', 'mirror', 'vowels 3', 'vowels 4', 'vowels 5',
     ...['e', 'a', 's'].filter(comes).flatMap((no) => [5, 6, 7].filter((length) => length > rules.min).map((length) => `without ${no} ${length}`)),
-    'points', 'clear', 'gold', ...(rules.powers ? ['honey', 'bomb', 'bolt', 'queen'].map((power) => `power ${power}`) : []),
+    'points', 'clear', 'gold', ...powersWith(rules).map(({ power }) => `power ${power}`),
     'quick 4 10', 'quick 5 12', 'quick 5 15', 'quick 6 15', 'quick 7 15', // a finger needs a second for each
     ...(type === 'score' ? [] : ['score']),
   ].filter((text) => {
@@ -738,8 +738,10 @@ function report(n, games) {
   return { n, row, faults: faultsOf(n, { won: shareOf(all), time, shares, lucky, led: ledShare(n, levelAt(n)) }) };
 }
 
-/** What two levels should not have in common: [type of goal, ...ids of perks]. */
-const looks = ({ goal, perks }) => ({ goal: goal.split(' ')[0], perks: perks.map(idOf) });
+/** What a goal comes down to: to make power letters is to spell long words. */
+const sortOf = (goal) => goal.split(' ')[0].replace('powers', 'long');
+/** What two levels should not have in common. */
+const looks = ({ goal, perks }) => ({ goal: sortOf(goal), perks: perks.map(idOf) });
 const parts = (text) => {
   const [stars, perks] = text.split('|').map((part) => part.trim());
   const [goal, ...asks] = stars.split(', ');
@@ -844,7 +846,7 @@ function mixturesOf(n, made, drafts) {
   const [type, ...more] = goal.split(' ');
   const random = randomFrom(n * 1187);
   const near = made.filter((other) => Math.abs(other.n - n) === 1).map(({ text }) => looks(parts(text)).goal);
-  const others = Object.keys(GOAL_WEIGHTS).filter((name) => name !== type && !near.includes(name) && isGoalFor(name, n, perks));
+  const others = Object.keys(GOAL_WEIGHTS).filter((name) => name !== type && !near.includes(sortOf(name)) && isGoalFor(name, n, perks));
   return [type, ...others.map((name) => ({ name, at: random() / GOAL_WEIGHTS[name] })).sort((a, b) => a.at - b.at).slice(0, 2).map(({ name }) => name)].map((name) => {
     if (name === 'long') return { perks, goal: `long ${type === name ? more.at(-1) : rulesFor(perks).min === 5 || perks.includes('even') ? '6+' : '5+'}` };
     if (name === 'spell') return { perks, goal: `spell ${[...(type === name ? more : []), ...wordsFor(n, more)].slice(0, 9).join(' ')}` };

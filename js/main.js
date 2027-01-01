@@ -22,9 +22,8 @@ import {
 import { WORLDS } from './worlds.js';
 
 const PRAISE = { 5: 'Sweet!', 6: 'Bee-autiful!', 7: 'Un-bee-lievable!' };
-// Said once, when the player makes the first of each: "4 letters: Honey!"
+// Said once, when the player makes the first of each: "5 letters: a Bomb!"
 const FIRST = {
-  honey: ['Honey!', 'Use it for double points'],
   bomb: ['a Bomb!', 'Use it to blow up what is near'],
   bolt: ['Lightning!', 'Use it to clear three lines'],
   queen: ['the Queen!', 'She is any letter you like'],

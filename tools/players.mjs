@@ -3,7 +3,7 @@
 // When they take long, they use the word that the bees point out.
 
 import { readFileSync } from 'node:fs';
-import { Game } from '../js/engine.js';
+import { Game, LONG } from '../js/engine.js';
 import { doesFor, isAbout } from '../js/challenges.js';
 import { Lexicon } from '../js/lexicon.js';
 
@@ -89,7 +89,7 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
       use += aim * [...new Set(word)].filter((ch) => wanted.includes(ch)).length;
     }
     if (goal?.type === 'long' && word.length >= goal.size) use += aim * 1.5;
-    if (goal?.type === 'powers' && word.length >= 4 - rules.sooner) use += aim;
+    if (goal?.type === 'powers' && word.length >= LONG) use += aim;
     return use;
   };
 
@@ -102,7 +102,7 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
   };
 
   /** Words of this many letters are what the level wants. */
-  const isAimedAt = (n) => (s.goal?.type === 'long' && n >= s.goal.size) || (s.goal?.type === 'powers' && n >= 4 - rules.sooner);
+  const isAimedAt = (n) => (s.goal?.type === 'long' && n >= s.goal.size) || (s.goal?.type === 'powers' && n >= LONG);
 
   const seen = { fulls: 0, shuffles: 0 };
   let next = 2.2 + think * 0.6;

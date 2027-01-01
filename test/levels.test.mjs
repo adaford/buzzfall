@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { challengeText, doesFor, kinds, parseChallenge, pickChallenge } from '../js/challenges.js';
-import { Game, TUNING } from '../js/engine.js';
+import { Game, LONG, TUNING, lettersFor, powerFor } from '../js/engine.js';
 import { VALUES } from '../js/letters.js';
 import { GOALS, clock, goalText } from '../js/goals.js';
 import { COLS, ROWS } from '../js/hex.js';
@@ -385,8 +385,9 @@ test('Mystery Letters show themselves once touched', () => {
 });
 
 test('perks for powers', () => {
-  assert.equal(spell(['surge'], 'cat').result.power, 'honey');
-  assert.equal(spell(['surge'], 'cats').result.power, 'bomb');
+  for (const perk of Object.keys(PERKS)) assert.equal(powerFor(4, rulesFor([perk])), null, `${perk}: four letters never make one`);
+  assert.deepEqual(['cats', 'honey', 'friend', 'rainbow'].map((word) => spell(['surge'], word).result.power), [null, 'bolt', 'queen', 'queen']);
+  assert.deepEqual(['bomb', 'bolt', 'queen'].map((power) => lettersFor(power, rulesFor(['surge']))), [undefined, 5, 6]);
   assert.equal(spell(['nopower'], 'honey').result.power, null);
   assert.equal(spell(['nopower'], 'honey').game.count, 0);
   const wide = (perks) => {
@@ -580,8 +581,8 @@ test('every goal can be read, counts what it should, and wins once', () => {
   assert.equal(wins(one({ type: 'long', need: 1, size: 5 }, 'cats').events), 0);
   assert.equal(wins(one({ type: 'long', need: 1, size: 5 }, 'honey').events), 1);
   assert.equal(wins(one({ type: 'score', need: 50 }, 'cat').events), 1);
-  assert.equal(wins(one({ type: 'powers', need: 1 }, 'cat').events), 0);
-  assert.equal(wins(one({ type: 'powers', need: 1 }, 'cats').events), 1);
+  assert.equal(wins(one({ type: 'powers', need: 1 }, 'cats').events), 0);
+  assert.equal(wins(one({ type: 'powers', need: 1 }, 'honey').events), 1);
   assert.equal(wins(one({ type: 'wax', cells: ['00', '10', '20'] }, 'cat').events), 1);
   const wax = one({ type: 'wax', cells: ['00', '01', '30'] }, 'cats').game;
   assert.deepEqual([wax.s.goal.have, wax.s.goal.cells], [2, ['01']]);
@@ -641,7 +642,7 @@ test('the word that the bees point out helps with the goal', () => {
   assert.equal(pointedOut({ type: 'wax', cells: ['00', '10', '40', '27'] }, two), 'cat');
   assert.equal(pointedOut({ type: 'score', need: 9000 }, [...row('catx'), ...row('zoo')]), 'zoo');
   assert.equal(pointedOut({ type: 'babies', need: 9 }, [...row('catx'), ['d', ['', { what: 'baby' }]], ['o'], ['g']]), 'dog god');
-  assert.equal(pointedOut({ type: 'powers', need: 9 }, row('cats')), 'cats');
+  assert.equal(pointedOut({ type: 'powers', need: 9 }, row('honey')), 'honey');
   assert.equal(pointedOut({ type: 'long', need: 9, size: 5 }, row('honey')), 'honey');
   const wild = (tile) => level([], { columns: [['c'], [['a', tile]], ['t']] }).hint();
   assert.equal(wild({ power: 'queen' }), null, 'the queen is for the player to use');
@@ -734,9 +735,9 @@ test('a challenge of the endless game is always possible, but never what most wo
 
 test('a challenge says in a few words what to do, once and more often', () => {
   const say = (...asks) => asks.map((ask) => challengeText(parseChallenge(ask)));
-  assert.deepEqual(say('ends n', 'ends n 3', 'topic food', 'topic animal 2', 'length 7', 'length 6 2', 'power honey 3', 'power queen', 'has x', 'has b 2'), [
+  assert.deepEqual(say('ends n', 'ends n 3', 'topic food', 'topic animal 2', 'length 7', 'length 6 2', 'power bomb 3', 'power queen', 'has x', 'has b 2'), [
     'End a word with N', 'End 3 words with N', 'Spell a food or drink', 'Spell 2 animals', 'Spell a word of 7+ letters', 'Spell 2 words of 6+ letters',
-    'Use 3 Honey letters', 'Use a Queen', 'Use an X in a word', 'Use a B in 2 words',
+    'Use 3 Bomb letters', 'Use a Queen', 'Use an X in a word', 'Use a B in 2 words',
   ]);
   assert.deepEqual(say('points 800', 'vowels 4', 'vowels 4 2', 'twice o', 'twice o 3'), [
     'Make an 800-point word', 'Spell a word with 4 vowels', '2 words with 4 vowels each', 'Spell a word with two O’s', 'Spell 3 words with two O’s',
@@ -786,24 +787,24 @@ test('what a boom brings on top of the word is kept apart, but power letters it 
   const play = (asks, word = 'cat') => {
     const columns = Array.from({ length: COLS }, () => ['x', 'x', 'x', 'x']);
     [...word].forEach((ch, col) => { columns[col][0] = ch; });
-    for (const col of [1, 2, 3]) columns[col][1] = ['x', { power: 'honey' }];
+    for (const col of [1, 2, 3]) columns[col][1] = ['x', { power: 'bomb' }];
     const game = level([], { columns, asks });
     return { game, result: game.submit(ids(game, flat(word.length))) };
   };
   const own = 10 * (VALUES.c + VALUES.a + VALUES.t);
 
-  const { game, result } = play(['ends t', 'power honey 4']);
+  const { game, result } = play(['ends t', 'power bomb 4']);
   assert.deepEqual([game.s.asks[1].have, result.asks, result.done, game.stars], [3, [1, 3], [0], [false, true, false]]);
-  assert.deepEqual([result.points, result.times, game.s.best.points], [own, 1, own]);
+  assert.deepEqual([result.points, game.s.best.points], [own, own]);
   assert.equal(game.s.score, own + result.boom.points);
-  assert.equal(result.boom.points, own * 5 + (result.gone.length - 3) * TUNING.blastPoints, 'times six, as the honey went off');
+  assert.equal(result.boom.points, (result.gone.length - 3) * TUNING.blastPoints);
 
-  const both = play(['ends t', 'power honey 3']);
+  const both = play(['ends t', 'power bomb 3']);
   assert.deepEqual([both.result.done, both.game.stars], [[0, 1], [false, true, true]]);
   for (const ask of ['points 300', 'clear 10']) assert.equal(play(['ends t', ask]).game.s.asks[1].have, 0, ask);
 
   // Its points may do the other one. Then one boom is enough, and it spares the new power letter.
-  const score = play(['ends y', 'score 1000'], 'honey');
+  const score = play(['ends y', 'score 800'], 'honey');
   assert.deepEqual(score.game.stars, [false, true, true]);
   assert.deepEqual(score.game.events.map(({ type }) => type).filter((type) => type !== 'goal'), ['done'], 'no blast');
   assert.equal(score.game.find(score.result.charged).tile.power, 'bomb');
@@ -848,7 +849,7 @@ test('a challenge for points counts what the word sets off, and so does one to c
 
 test('a challenge to use a power counts every one, also those that another blast sets off', () => {
   const column = ['x', 'x', 'x'];
-  for (const [power, n] of [['bomb', 2], ['bolt', 1], ['honey', 0]]) {
+  for (const [power, n] of [['bomb', 2], ['bolt', 1], ['queen', 0]]) {
     const columns = [['c', 'x', 'x'], ['a', 'x', 'x'], [['t', { power: 'bolt' }], ['x', { power: 'bomb' }], ['x', { power: 'bomb' }]], column, column];
     const game = level([], { columns, asks: [`power ${power} 2`] });
     assert.equal(game.preview(ids(game, flat(3))).asks[0], n, power);
@@ -942,6 +943,20 @@ test('a level in progress is kept with its challenges, but not one from before t
   assert.equal(Game.restore(ALL, { ...old, stars: 1, ask: null }), null);
 });
 
+test('a level from when four letters made a honey letter goes on, unless it counted those or the points', () => {
+  const goesOn = (goal, ...asks) => {
+    const { s } = level([], { goal, asks });
+    s.made.honey = 2;
+    s.columns[3][0].power = 'honey';
+    const game = Game.restore(ALL, JSON.parse(JSON.stringify(s)));
+    if (game) assert.deepEqual([game.tileAt(3, 0).power, game.s.asks.length, game.s.made.honey], [null, asks.length, undefined]);
+    return Boolean(game);
+  };
+  assert.ok(goesOn({ type: 'words', need: 30 }, 'ends n 2', 'power bomb'));
+  for (const type of ['powers', 'score']) assert.ok(!goesOn({ type, need: 30 }, 'ends n 2', 'length 6'), type);
+  for (const ask of ['power honey 2', 'points 600', 'score 9000']) assert.ok(!goesOn({ type: 'words', need: 30 }, 'ends n 2', ask), ask);
+});
+
 test('topics hold only words from our list, and enough of them', () => {
   for (const [name, { ask, many, words }] of Object.entries(TOPICS)) {
     assert.ok(ask.length <= 26 && many.length <= 20 && words.size > 100, name);
@@ -988,8 +1003,8 @@ test('every level is a mixture that goes together and can be done', () => {
       const text = challengeText(ask);
       assert.ok(ask.need >= 1 && text.length <= 32 && !/undefined|NaN/.test(text), `${what}: ${text}`);
       assert.ok(comes(ask.letter ?? ask.chunk ?? ''), `${what}: ${text}`);
-      if (ask.kind === 'length') assert.ok(ask.n > min, `${what}: ${text}`);
-      if (ask.kind === 'power') assert.ok(powers, `${what}: ${text}`);
+      if (ask.kind === 'length') assert.ok(ask.n > (goal.type === 'powers' ? LONG : min), `${what}: ${text}`);
+      if (ask.kind === 'power') assert.ok(lettersFor(ask.power, game.rules), `${what}: ${text}`);
       if (ask.kind === 'score') assert.notEqual(goal.type, 'score', what);
       if (ask.kind === 'quick') assert.ok(min === 3 && !['turns', 'odd', 'even', 'backwards', 'must'].some((id) => perks.join().includes(id)), `${what}: ${text}`);
     }
@@ -1032,7 +1047,7 @@ test('any mixture of perks and goals can be played without breaking', () => {
     { type: 'words', need: 20 }, { type: 'long', need: 5, size: 5 }, { type: 'score', need: 5000 }, { type: 'spell', words: ['stinger', 'hive'] },
     { type: 'powers', need: 6 }, { type: 'wax', cells: ['10', '21', '32', '51'] }, { type: 'babies', need: 3 }, { type: 'hold', need: 90 },
   ];
-  const tests = ['ends t 2', 'length 5 3', 'topic animal 2', 'gold 3', 'quick 3 15', 'score 900', 'clear 12', 'power honey 2', 'points 200', 'double 2', 'without e 4 2'];
+  const tests = ['ends t 2', 'length 5 3', 'topic animal 2', 'gold 3', 'quick 3 15', 'score 900', 'clear 12', 'power bomb 2', 'points 200', 'double 2', 'without e 4 2'];
   for (const [round, first] of Object.keys(PERKS).entries()) {
     const perks = [first];
     for (let i = 0; i < 9 && perks.length < 4; i++) {

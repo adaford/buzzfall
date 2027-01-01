@@ -51,7 +51,7 @@ const ICONS = {
   jokers: soft(move('rotate(-16 9 13)', shape('M4 5h10v15H4z')), 0.6) + move('rotate(9 14 12)', shape('M8.5 3.5H20v17H8.5z') + cut(star(14.2, 12.2, 4.4, 2))),
   friendly: text('ABC', 12, 7.4, 11) + line('M4.8 14.6c2.4 6 12 6 14.4 0', 3),
   plural: text('S', 12, 12, 20) + soft(text('S', 3.6, 14.5, 12) + text('S', 20.4, 14.5, 12), 0.6),
-  surge: move('translate(-4.6 1.2) scale(.9)', shape(BOLT)) + line('M14.4 12h2.4', 2.8) + text('1', 21, 12, 15),
+  surge: move('translate(-4 1.2) scale(.9)', shape(BOLT)) + text('5', 18.2, 12, 17),
   bigbombs: soft(shape(BURST), 0.5) + disc(11.2, 13.6, 6.6) + line('M15 9q1.2-3.4 4.2-2.8', 2.4) + cut(line('M7.4 13.2q.4-2.6 2.6-3.2', 1.6)),
   delivery: shape('M2.8 10.4a9.2 8 0 0 1 18.4 0q-2.3-2-4.6 0-2.3-2-4.6 0-2.3-2-4.6 0-2.3-2-4.6 0z') + line('M3.4 11 12 18l8.6-7M12 11v7', 1.4) + hex(12, 19, 3.6),
   queen: shape('M6 6.8 4.8 1l4 2.6L12 .2l3.2 3.4 4-2.6L18 6.8z') + shape('M3.8 15.6a8.2 6.6 0 1 1 16.4 0 8.2 6.6 0 1 1-16.4 0z') + cut(disc(8.6, 14.4, 1.7) + disc(15.4, 14.4, 1.7) + line('M10 18.4q2 1.6 4 0', 1.6)),

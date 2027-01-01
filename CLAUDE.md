@@ -16,6 +16,8 @@ so a push to `main` is a release.
   owner has tried 24 (a bit too many) and 12 (far too few), so move this in small steps.
 - A longer word goes, all of it, and a letter near it becomes the special one. No
   letter of the word may stay behind.
+- Only words of five letters or more make a special letter, on every level. Nothing
+  doubles the score: the owner disliked the "×2" letter that four letters once made.
 - A map of levels like Candy Crush. Each level has a goal and a random mixture of
   perks, good and bad. Doing a challenge blows up most of the hive.
 - A level has three stars: one for the goal and one for each of its two

@@ -45,7 +45,7 @@ export const RULES = {
   mystery: 0,
 
   // Powers.
-  sooner: 0, // letters less for each power
+  sooner: 0, // letters less for each power, but never fewer than five
   powers: true,
   bombReach: 1,
   start: [], // power letters the first bees bring
@@ -81,7 +81,7 @@ export const PERKS = {
   jokers: { name: 'Wild Cards', kind: 'good', text: 'Some tiles can be any letter.', groups: ['jokers'], rules: { jokers: 0.07 } },
   friendly: { name: 'Easy Alphabet', kind: 'good', text: 'Only the friendliest letters fall.', groups: ['mix'], rules: { only: 'aeiorstnldcmp' } },
   plural: { name: 'S Party', kind: 'good', text: 'S’s for everyone!', groups: ['mix'], rules: { more: { s: 4.5 } } },
-  surge: { name: 'Power Surge', kind: 'good', text: 'Powers need one letter less.', groups: ['powers'], rules: { sooner: 1 } },
+  surge: { name: 'Power Surge', kind: 'good', text: 'Lightning from 5 letters, a Queen from 6.', groups: ['powers'], rules: { sooner: 1 } },
   bigbombs: { name: 'Big Bombs', kind: 'good', text: 'Bombs blast twice as far. Have one!', groups: ['powers', 'start'], rules: { bombReach: 2, start: ['bomb'] } },
   delivery: { name: 'Special Delivery', kind: 'good', text: 'A power letter comes every 20 seconds.', groups: ['delivery'], rules: { every: { delivery: 20 } } },
   queen: { name: 'Royal Visit', kind: 'good', text: 'You start with a Queen.', groups: ['start'], rules: { start: ['queen'] } },

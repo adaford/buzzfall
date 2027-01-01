@@ -11,7 +11,7 @@
 import { TOPICS, fitsTopic } from './topics.js';
 
 const VOWELS = /[aeiou]/g;
-export const POWER_NAMES = { honey: 'Honey letter', bomb: 'Bomb letter', bolt: 'Lightning letter', queen: 'Queen' };
+export const POWER_NAMES = { bomb: 'Bomb letter', bolt: 'Lightning letter', queen: 'Queen' };
 const NUMBERS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 const upper = (letters) => letters.toUpperCase();
@@ -138,7 +138,7 @@ const KINDS = {
   },
   points: {
     text: ({ n, need }) => (need > 1 ? `Make ${NUMBERS[need]} ${n}-point words` : `Make ${/^8/.test(n) ? 'an' : 'a'} ${n}-point word`),
-    met: ({ n }, { points, times: by, total = points * by }) => total >= n,
+    met: ({ n }, { points, total = points }) => total >= n,
     about: 'blasts',
     fields: ['n'],
     make: (game) => ({ n: game.oneOf([120, 150, 200, 250, 300, 400]) }),

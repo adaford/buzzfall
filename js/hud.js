@@ -6,7 +6,7 @@
 
 import { play } from './audio.js';
 import { challengeText, quickWords } from './challenges.js';
-import { POWERS, lettersFor } from './engine.js';
+import { powersWith } from './engine.js';
 import { GOALS, clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { $, again, middle, number, task, tilePicture } from './pictures.js';
@@ -276,7 +276,7 @@ export function showWord(look) {
   clearTimeout(hideTimer);
   const helps = look.ok && look.asks.some(Boolean);
   $('word').textContent = look.text;
-  $('points').textContent = look.ok ? `+${number(look.points * look.times)}` : '';
+  $('points').textContent = look.ok ? `+${number(look.points)}` : '';
   if (look.power) $('gain').src = tilePicture('?', look.power, look.power);
   else $('gain').removeAttribute('src');
   put('boom', look.done?.length ? icon('boom') : '');
@@ -316,7 +316,6 @@ export function hideWord(wait) {
 export function paintLegend() {
   if (!game) return;
   const { rules } = game;
-  const made = (rules.powers ? POWERS : []).map(({ power }) => ({ from: lettersFor(power, rules), power }));
-  $('legend').innerHTML = made.reverse().filter(({ from }) => from >= rules.min)
+  $('legend').innerHTML = powersWith(rules).reverse().filter(({ from }) => from >= rules.min)
     .map(({ from, power }) => `<div>${from}${power === 'queen' ? '+' : ''}<img alt="" src="${tilePicture('s', power, power)}"></div>`).join('');
 }

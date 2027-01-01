@@ -30,7 +30,7 @@ export const GOALS = {
   score: {
     text: ({ need }) => `Score ${need.toLocaleString('en-US')} points`,
     onScore(goal, score) { goal.have = score; },
-    helps: (_, play) => play.points * play.times,
+    helps: (_, play) => play.points,
   },
 
   /** Every letter used in a word fills its place in this one. When it is full comes the next. */

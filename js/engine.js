@@ -17,18 +17,24 @@ import { DUOS, JOKER, affinity, isLetters, pickLetter, worth } from './letters.j
 import { findWords } from './lexicon.js';
 import { PERKS, rulesFor } from './perks.js';
 
+/** Shorter words never make a power letter, whatever the level. */
+export const LONG = 5;
 /** Word length -> the power it gives to a letter nearby. Longest rule first. */
 export const POWERS = [
   { from: 7, power: 'queen' },
   { from: 6, power: 'bolt' },
-  { from: 5, power: 'bomb' },
-  { from: 4, power: 'honey' },
+  { from: LONG, power: 'bomb' },
 ];
-/** How many letters it takes to make this one, with the rules of a level. */
-export const lettersFor = (power, { sooner }) => POWERS.find((one) => one.power === power).from - sooner;
+/** The same with the rules of a level. With Power Surge five letters bring lightning, and no word a bomb. */
+export const powersWith = ({ powers, sooner }) => (powers ? POWERS : [])
+  .map(({ from, power }) => ({ from: from - sooner, power })).filter(({ from }) => from >= LONG);
+/** How many letters it takes to make this one there, or undefined when no word does. */
+export const lettersFor = (power, rules) => powersWith(rules).find((one) => one.power === power)?.from;
+/** What a word of this length makes there, or null. */
+export const powerFor = (length, rules) => powersWith(rules).find(({ from }) => length >= from)?.power ?? null;
 
 /** In the endless game each new level brings one of these, over and over. */
-export const GIFTS = ['honey', 'bomb', 'bolt', 'queen'];
+export const GIFTS = ['bomb', 'bolt', 'bomb', 'queen'];
 
 /** What can sit in a cell besides a letter. */
 const THINGS = ['rock', 'goo', 'baby'];
@@ -73,17 +79,6 @@ export const TUNING = {
   tick: 22, // seconds to use a ticking letter
   fickle: 4, // seconds between changes of a fickle one
 };
-
-export function powerFor(length) {
-  const rule = POWERS.find((p) => length >= p.from);
-  return rule ? rule.power : null;
-}
-
-/**
- * What a word's points are multiplied by. Each honey adds two: ×2, ×4, ×6.
- * Doubling again for every one would make hoarding them the only way to win.
- */
-const honeyTimes = (honeys) => Math.max(1, honeys * 2);
 
 /** Can this be part of a word? */
 const isUsable = (tile) => !tile.what && !tile.ice;
@@ -148,7 +143,7 @@ export class Game {
       letters: 0,
       best: null, // { word, points }
       longest: '',
-      made: { honey: 0, bomb: 0, bolt: 0, queen: 0 },
+      made: { bomb: 0, bolt: 0, queen: 0 },
       full: false,
       over: false,
       stage,
@@ -173,9 +168,10 @@ export class Game {
   static restore(lexicon, saved, tuning = TUNING) {
     if (!isValidState(saved)) return null;
     // Before the challenges of a level were fixed there was one at a time, `ask`.
-    const { ask, stars, ...state } = saved;
+    const { ask, stars, ...state } = structuredClone(saved);
     if (state.stage && stars !== undefined) return null; // that level has changed
     if (ask) state.asks = [{ ...ask, need: 1, have: 0 }];
+    if (state.made?.honey !== undefined && !dropHoney(state)) return null;
     return new Game(lexicon, Object.assign(newer(), state), tuning);
   }
 
@@ -448,7 +444,7 @@ export class Game {
    */
   hint(random = Math.random) {
     const { goal } = this.s;
-    const max = Math.max(4, this.rules.min + 1, goal?.size ?? 0);
+    const max = Math.max(4, this.rules.min + 1, goal?.type === 'powers' ? LONG : goal?.size ?? 0);
     const isKnown = ({ word }) => this.lexicon.suggests(word);
     const plain = this.#everyday(max);
     const uses = plain.map(({ path }) => (goal && GOALS[goal.type].helps?.(goal, this.preview(path), this)) ?? 0);
@@ -532,8 +528,7 @@ export class Game {
       spots,
       letters: [], // what each tile of the path stands for
       points: 10 * value * (length - 2),
-      times: honeyTimes(spots.filter(({ tile }) => tile.power === 'honey').length),
-      power: rules.powers ? powerFor(length + rules.sooner) : null,
+      power: powerFor(length, rules),
     };
     const counts = (word) => !this.#objection(word);
     play.text = this.#wildWord(spelled, counts) ?? this.lexicon.match(spelled, counts);
@@ -606,10 +601,9 @@ export class Game {
   }
 
   /** What a word earns with everything that goes along. */
-  #worth(play, { gone, honeys }) {
+  #worth(play, { gone }) {
     const extra = [...gone.values()].filter(({ cause }) => cause !== 'word').length;
-    const times = honeyTimes(honeys);
-    return { extra, times, points: play.points * times + extra * this.tuning.blastPoints };
+    return { extra, points: play.points + extra * this.tuning.blastPoints };
   }
 
   /**
@@ -758,11 +752,7 @@ export class Game {
     const chain = {
       gone,
       blasts,
-      honeys: 0,
-      setOff: (power, { col, row }, delay) => {
-        if (power === 'honey') chain.honeys++;
-        blasts.push({ power, col, row, delay });
-      },
+      setOff: (power, { col, row }, delay) => blasts.push({ power, col, row, delay }),
       take: ({ tile, col, row }, delay, cause, wait = 0.06) => {
         if (!tile || gone.has(tile.id) || tile.what === 'baby') return;
         gone.set(tile.id, { col, row, tile, delay, cause });
@@ -1260,6 +1250,22 @@ export class Game {
   }
 }
 
+/**
+ * Four letters used to make a honey letter, which doubled the points of a word.
+ * In a game saved back then those are plain letters now. Returns false for a
+ * level that counted them or the points: it asks for less today, so that one has
+ * to start afresh.
+ */
+function dropHoney(s) {
+  const rests = ({ type, kind = type, power }) => power === 'honey' || (s.stage && ['powers', 'score', 'points'].includes(kind));
+  if (s.stage && [s.goal, ...(s.asks ?? [])].some(rests)) return false;
+  s.asks = (s.asks ?? []).filter((ask) => !rests(ask)); // the endless game brings another
+  s.gifts = (s.gifts ?? []).filter((power) => power !== 'honey');
+  for (const tile of [...s.columns.flat(), ...s.bees]) if (tile.power === 'honey') tile.power = null;
+  delete s.made.honey;
+  return true;
+}
+
 function isValidState(s) {
   const isTile = (tile) => (tile.what ? THINGS.includes(tile.what) : isLetters(tile.ch)) && Number.isInteger(tile.id);
   try {
@@ -1267,7 +1273,7 @@ function isValidState(s) {
       && s.columns.length === COLS
       && s.columns.every((column) => column.length <= ROWS && column.every((tile) => isTile(tile) && Number.isFinite(tile.y)))
       && Array.isArray(s.bees) && s.bees.every((bee) => isTile({ ...bee, ...bee.twist }) && bee.col >= 0 && bee.col < COLS)
-      && (s.gifts === undefined || (Array.isArray(s.gifts) && s.gifts.every((power) => GIFTS.includes(power))))
+      && (s.gifts === undefined || (Array.isArray(s.gifts) && s.gifts.every((power) => ['honey', ...GIFTS].includes(power))))
       && [s.score, s.level, s.cleared, s.grace, s.spawnIn, s.seed, s.nextId].every(Number.isFinite)
       && s.level >= 1
       && [...(s.asks ?? []), ...(s.ask ? [{ have: 0, need: 1, ...s.ask }] : [])]

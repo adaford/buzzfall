@@ -3,7 +3,7 @@
 
 import { play } from './audio.js';
 import { POWER_NAMES, challengeText } from './challenges.js';
-import { POWERS, lettersFor } from './engine.js';
+import { LONG, POWERS, lettersFor } from './engine.js';
 import { clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { PERKS, describe, rulesFor } from './perks.js';
@@ -11,7 +11,6 @@ import { $, BIG_STAR, number, task, tilePicture } from './pictures.js';
 import { knowsStars, progress, record } from './store.js';
 
 const POWER_TEXT = {
-  honey: ['4 letters', 'Honey: double points'],
   bomb: ['5 letters', 'Bomb: pops the letters around it'],
   bolt: ['6 letters', 'Lightning: clears three lines'],
   queen: ['7 or more', 'Queen: any letter you like, and clears the hive'],
@@ -24,8 +23,9 @@ const anyPerk = () => example(Object.keys(PERKS)[Math.floor(Math.random() * Obje
 /** What each of the three stars of a level is for. */
 const conditions = ({ goal, asks }) => [goalText(goal), ...asks.map(challengeText)];
 const kindOf = (i) => (i ? 'ask' : 'goal');
-/** How to get the special letter that a challenge asks for, if the player never made one. */
-function howToGet({ asks, perks }) {
+/** How to get the power letters that the goal asks for, or the one of a challenge if the player never made it. */
+function howToGet({ goal, asks, perks }) {
+  if (goal.type === 'powers') return `${LONG}+ letter words make power letters.`;
   const { power } = asks.find((ask) => ask.power && !record.taught.includes(ask.power)) ?? {};
   return power && `A ${lettersFor(power, rulesFor(perks))}-letter word makes a ${POWER_NAMES[power]}.`;
 }

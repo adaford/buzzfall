@@ -59,7 +59,7 @@ test('the offline copy lists every file the game loads, and nothing missing', ()
 });
 
 test('every sound that is played exists', () => {
-  const used = new Set(['pick', 'unpick', 'honey', 'bomb', 'bolt', 'queen']); // what play(how) and play(power) can be
+  const used = new Set(['pick', 'unpick', 'bomb', 'bolt', 'queen']); // what play(how) and play(power) can be
   for (const file of list('js')) {
     for (const [, call] of read(file).matchAll(/\bplay\((.*)/g)) {
       for (const [, name] of call.matchAll(/(?<!=== )'(\w+)'/g)) used.add(name);

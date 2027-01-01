@@ -36,12 +36,12 @@ can be earned another time. **Reset progress** on the main menu starts it all ov
 **Endless.** No goal and no perks. Now and then there is a challenge to do in
 time, for a big boom. The bees speed up until you lose.
 
-**Powers.** A longer word turns a letter near it into a power letter. Use that
-one in a word to set it off. A power caught in a blast goes off too.
+**Powers.** A word of five letters or more turns a letter near it into a power
+letter. Use that one in a word to set it off. A power caught in a blast goes off
+too.
 
 | Word length | Power | What it does |
 | --- | --- | --- |
-| 4 letters | Honey | Doubles the word's points (two honeys ×4, three ×6) |
 | 5 letters | Bomb | Pops the letters around it |
 | 6 letters | Lightning | Clears three lines through it |
 | 7 or more | Queen | Stands for any letter, and clears the hive |

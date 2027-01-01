@@ -12,7 +12,7 @@ export const STYLES = {
   valid: { top: '#dcfa9e', bottom: '#6cc52b', edge: '#33801a', ink: '#17350a', shine: 0.75 },
   wrong: { top: '#ffd3cb', bottom: '#f26a58', edge: '#a42c20', ink: '#4a0f08', shine: 0.65 },
   gone: { top: '#d9d3c9', bottom: '#a79f93', edge: '#6f675b', ink: '#4c463d', shine: 0.35 },
-  honey: { top: '#ffdf6b', bottom: '#ff9405', edge: '#a34f00', ink: '#4a2505', shine: 0.9 },
+  honey: { top: '#ffdf6b', bottom: '#ff9405', edge: '#a34f00', ink: '#4a2505', shine: 0.9 }, // only in the title
   bomb: { top: '#85709a', bottom: '#2f2140', edge: '#1a0f26', ink: '#ffffff', shine: 0.3, trim: '#ff9a4d' },
   bolt: { top: '#4fb0ff', bottom: '#1152c8', edge: '#0a348a', ink: '#ffffff', shine: 0.7, trim: '#a6ecff' },
   queen: { top: '#f3a6ff', bottom: '#8d22d2', edge: '#4e0f82', ink: '#ffffff', shine: 0.7, trim: '#ffd95e' },
@@ -26,7 +26,7 @@ export const STYLES = {
   baby: { top: '#ffe3ec', bottom: '#ff9dbd', edge: '#b84672', ink: '#4a2a0a', shine: 0.9 },
 };
 
-export const GLOW = { honey: '#ffc531', bomb: '#ff7a3c', bolt: '#6fd6ff', queen: '#e58bff' };
+export const GLOW = { bomb: '#ff7a3c', bolt: '#6fd6ff', queen: '#e58bff' };
 
 const SQRT3 = Math.sqrt(3);
 const TAU = Math.PI * 2;
@@ -154,13 +154,6 @@ function twinkle(ctx, x, y, size, color = '#fff') {
 // Each is drawn around (0, 0) inside a circle of radius 1.
 
 export const ICONS = {
-  honey(ctx) {
-    ctx.fillStyle = '#5a2c00';
-    ctx.font = `700 1.5px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('×2', 0, 0.52);
-  },
   bomb(ctx) {
     ctx.strokeStyle = '#b8783a';
     ctx.lineWidth = 0.2;
@@ -359,7 +352,7 @@ function paintTile(ctx, look, { under, over, face, wall } = {}) {
   if (over) onFace(ctx, over);
 }
 
-/** Honey running down from the top edge of a honey tile. */
+/** Honey running down from the top edge of a letter in the title. */
 function paintDrips(ctx) {
   const top = FACE_Y - (FACE * SQRT3) / 2;
   const flow = (grow) => {

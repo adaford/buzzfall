@@ -7,7 +7,7 @@ import { COLS, ROWS, CELLS, around, dropHeight, lines, touching } from '../js/he
 import { RULES } from '../js/perks.js';
 
 const SMALL = new Lexicon([
-  'ant', 'cat', 'cats', 'eat', 'heart', 'hearts', 'honey', 'quit', 'quiz', 'rat',
+  'ant', 'cat', 'cats', 'eat', 'heart', 'hearts', 'honey', 'quit', 'quite', 'quiz', 'rat',
   'rate', 'rates', 'sat', 'scat', 'stat', 'stinger', 'stingers', 'tea', 'teas', 'zap',
 ].join('\n'));
 
@@ -137,8 +137,8 @@ test('each letter has to touch the one before it, not just any of the word', () 
 const along = (n) => Array.from({ length: n }, (_, col) => [col, 0]);
 
 test('a longer word goes, all of it, and a letter beside it gets the power', () => {
-  assert.deepEqual([3, 4, 5, 6, 7, 8, 12].map(powerFor),
-    [null, 'honey', 'bomb', 'bolt', 'queen', 'queen', 'queen']);
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 12].map((n) => powerFor(n, RULES)),
+    [null, null, 'bomb', 'bolt', 'queen', 'queen', 'queen']);
   // Both o and z touch the last letter of the word, and o is the handier one.
   const game = board([['r', 'e'], ['a'], ['t'], ['e', 'z'], ['s', 'o', 'e']]);
   const [heir] = ids(game, [[4, 1]]);
@@ -152,14 +152,14 @@ test('a longer word goes, all of it, and a letter beside it gets the power', () 
 });
 
 test('the power goes to a plain letter that has landed, near or far', () => {
-  const special = [['o', 'honey'], ['o', 'queen'], '*'];
-  const game = board([['c'], ['a'], ['t', special[0]], ['s', special[1], special[2]], ['x', 'e'], ['u'], ['i']]);
-  Object.assign(game.tileAt(4, 0), { what: 'rock', ch: '' });
-  game.tileAt(4, 1).gold = true;
+  const special = [['o', 'bolt'], ['o', 'queen'], '*'];
+  const game = board([['r'], ['a'], ['t', special[0]], ['e', special[1], special[2]], ['s', 'x', 'e'], ['u'], ['i']]);
+  Object.assign(game.tileAt(4, 1), { what: 'rock', ch: '' });
+  game.tileAt(4, 2).gold = true;
   game.tileAt(5, 0).y = 3; // still falling
-  const result = game.submit(ids(game, along(4)));
+  const result = game.submit(ids(game, along(5)));
   assert.equal(game.find(result.charged).tile.ch, 'i');
-  assert.equal(game.find(result.charged).tile.power, 'honey');
+  assert.equal(game.find(result.charged).tile.power, 'bomb');
 });
 
 test('with no letter left to get it, the next bee brings the power', () => {
@@ -173,33 +173,23 @@ test('with no letter left to get it, the next bee brings the power', () => {
 });
 
 test('qu is one tile and two letters', () => {
-  const game = board([['qu'], ['i'], ['t']]);
-  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
-  assert.equal(result.text, 'quit');
-  assert.equal(result.length, 4);
-  assert.equal(result.power, 'honey');
-  assert.equal(result.points, 10 * (VALUES.qu + VALUES.i + VALUES.t) * 2);
+  const game = board([['qu'], ['i'], ['t'], ['e']]);
+  const result = game.submit(ids(game, along(4)));
+  assert.equal(result.text, 'quite');
+  assert.equal(result.length, 5);
+  assert.equal(result.power, 'bomb');
+  assert.equal(result.points, 10 * (VALUES.qu + VALUES.i + VALUES.t + VALUES.e) * 3);
 });
 
-test('each honey adds two times the word, as shown before you let go', () => {
-  for (const [honeys, times] of [[0, 1], [1, 2], [2, 4], [3, 6]]) {
-    const game = board([...'cat'].map((ch, i) => [i < honeys ? [ch, 'honey'] : ch]));
-    const path = ids(game, [[0, 0], [1, 0], [2, 0]]);
-    assert.equal(game.preview(path).times, times);
-    const result = game.submit(path);
-    assert.deepEqual([result.times, result.points], [times, times * 10 * 5]);
+test('a word of four letters makes no power letter, and a power letter in it adds nothing to its points', () => {
+  for (const power of [null, 'bomb', 'bolt']) {
+    const game = board([['c'], [['a', power]], ['t'], ['s']]);
+    const path = ids(game, along(4));
+    const worth = 10 * (VALUES.c + VALUES.a + VALUES.t + VALUES.s) * 2;
+    assert.deepEqual([game.preview(path).points, game.preview(path).power], [worth, null]);
+    const { points, charged } = game.submit(path);
+    assert.deepEqual([points, charged, game.s.gifts], [worth, null, []], String(power));
   }
-});
-
-test('hoarding honeys for one queen is no jackpot', () => {
-  const hive = Array.from({ length: COLS }, () => ['x', ['x', 'honey'], ['x', 'honey']]);
-  hive[0][0] = 'c';
-  hive[1][0] = ['v', 'queen'];
-  hive[2][0] = 't';
-  const game = board(hive);
-  const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
-  assert.equal(result.times, 2 * 2 * COLS);
-  assert.equal(result.points, 2 * 2 * COLS * 10 * (VALUES.c + 1 + VALUES.t) + 18 * TUNING.blastPoints);
 });
 
 test('a bomb pops the letters around it and scores them', () => {
@@ -227,16 +217,15 @@ test('lightning clears its column and both diagonals', () => {
   assert.equal(game.s.columns[3].length, 0);
 });
 
-test('one blast sets off another, and a caught honey still doubles the word', () => {
+test('one blast sets off another', () => {
   const game = board([['c'], [['a', 'bomb']], ['t', ['x', 'bomb'], 'z'], ['x', 'x', 'x'], []]);
   // The bomb at (1,0) touches (2,0) and (0,0) only, so reach the second through (1,1).
   game.s.columns[1].push({ id: game.s.nextId++, ch: 'x', power: 'bomb', y: 1, vy: 0, hold: 0 });
-  game.s.columns[1].push({ id: game.s.nextId++, ch: 'x', power: 'honey', y: 2, vy: 0, hold: 0 });
+  game.s.columns[1].push({ id: game.s.nextId++, ch: 'x', power: null, y: 2, vy: 0, hold: 0 });
   const result = game.submit(ids(game, [[0, 0], [1, 0], [2, 0]]));
-  // (1,0) pops (1,1), which pops (1,2) honey and (2,1) bomb, which pops (2,2), (3,1), (3,2).
-  assert.equal(result.times, 2);
+  // (1,0) pops (1,1), which pops (1,2) and the bomb at (2,1), which pops (2,2), (3,1), (3,2).
   assert.equal(result.extra, 6);
-  assert.equal(result.points, 50 * 2 + 6 * TUNING.blastPoints);
+  assert.equal(result.points, 50 + 6 * TUNING.blastPoints);
   settle(game);
   assert.deepEqual(letters(game).slice(0, 4), ['', '', '', 'x']);
 });
@@ -255,12 +244,12 @@ test('the queen is wild and clears the hive', () => {
 });
 
 test('the letter with the new power is not taken by a blast from its own word', () => {
-  const game = board([['r'], ['a', 'x'], ['t', 'x'], [['e', 'bomb'], 'x'], ['i']]);
-  const result = game.submit(ids(game, along(4)));
-  assert.equal(result.text, 'rate');
+  const game = board([['r'], ['a', 'x'], ['t', 'x'], ['e', 'x'], [['s', 'bomb'], 'x'], ['i']]);
+  const result = game.submit(ids(game, along(5)));
+  assert.equal(result.text, 'rates');
   settle(game);
-  assert.deepEqual(letters(game).slice(0, 5), ['', 'x', 'x', '', ''], 'the bomb took the two beside it');
-  assert.deepEqual([game.tileAt(2, 0).id, game.tileAt(2, 0).power], [result.charged, 'honey']);
+  assert.deepEqual(letters(game).slice(0, 6), ['', 'x', 'x', '', '', ''], 'the bomb took the three beside it');
+  assert.deepEqual([game.tileAt(2, 0).id, game.tileAt(2, 0).power], [result.charged, 'bomb']);
 });
 
 // ------------------------------------------------------------------- levels
@@ -488,6 +477,24 @@ test('a game saved by an older version still opens and plays on', () => {
   assert.equal(game.s.ask, undefined);
 });
 
+test('a game from when four letters made a honey letter goes on with plain letters', () => {
+  const old = JSON.parse(JSON.stringify(board([[['c', 'honey'], ['x', 'bomb']], ['a'], [['t', 'honey']]]).s));
+  const offer = { need: 1, have: 0, left: 30, time: 45 };
+  Object.assign(old, {
+    made: { honey: 3, bomb: 1, bolt: 0, queen: 0 },
+    gifts: ['honey', 'queen'],
+    bees: [{ id: 900, ch: 'e', power: 'honey', col: 5, in: 9, lead: 9, side: 1, waiting: false }],
+    asks: [{ kind: 'power', power: 'honey', ...offer }],
+  });
+  const game = Game.restore(SMALL, old);
+  assert.deepEqual(game.tiles().map(({ tile }) => tile.power), [null, 'bomb', null, null]);
+  assert.deepEqual([game.s.bees[0].power, game.s.gifts, game.s.asks, game.s.made], [null, ['queen'], [], { bomb: 1, bolt: 0, queen: 0 }]);
+  assert.ok(!JSON.stringify(game.s).includes('honey'));
+  assert.equal(game.submit(ids(game, along(3))).points, 50);
+  const asks = [{ kind: 'points', n: 200, ...offer }];
+  assert.deepEqual(Game.restore(SMALL, { ...old, asks }).s.asks, asks, 'any other challenge stays');
+});
+
 test('damaged or finished saves are refused, not crashed on', () => {
   const good = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 5 }).s));
   assert.ok(Game.restore(SMALL, structuredClone(good)));
@@ -497,7 +504,7 @@ test('damaged or finished saves are refused, not crashed on', () => {
     { ...good, asks: [{ ...ask, kind: 'dance' }] }, { ...good, asks: [{ ...ask, have: null }] }, { ...good, asks: 7 },
     null, undefined, 5, 'x', {}, [], { ...good, v: 0 }, { ...good, over: true }, { ...good, columns: [] },
     { ...good, score: 'lots' }, { ...good, level: 0 }, { ...good, bees: null }, { ...good, gifts: ['cake'] },
-    { ...good, columns: good.columns.map(() => [{ id: 1, ch: '!', y: 0 }]) },
+    { ...good, columns: good.columns.map(() => [{ id: 1, ch: '!', y: 0 }]) }, { ...good, columns: null, made: { honey: 1 } },
   ]) assert.equal(Game.restore(SMALL, bad), null, JSON.stringify(bad)?.slice(0, 60));
 });
 
@@ -525,7 +532,7 @@ test('hundreds of random plays never break the board', () => {
         // Hand out charges so chains, wilds and big clears all get exercised.
         const tiles = game.s.columns.flat();
         const tile = tiles[Math.floor(game.random() * tiles.length)];
-        if (tile) tile.power = ['honey', 'bomb', 'bolt', 'queen'][Math.floor(game.random() * 4)];
+        if (tile) tile.power = ['bomb', 'bolt', 'queen'][Math.floor(game.random() * 3)];
       }
       if (step % 20 === 0) {
         const words = game.words({ limit: 40 });
