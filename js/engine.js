@@ -1,21 +1,21 @@
 // The rules of the game. No drawing, no sound, no browser: everything here
 // runs the same in Node, which is how the tests and simulated games use it.
 //
-// `game.s` is the whole game state and stays plain JSON, so saving a game is
-// JSON.stringify(game.s). Things worth showing or hearing are pushed to
-// `game.events`, which the page empties every frame.
+// `game.s` is the whole game state and stays plain JSON, so a copy of it plays on
+// just the same. Things worth showing or hearing are pushed to `game.events`,
+// which the page empties every frame.
 //
 // There are two kinds of game. The endless one speeds up until you lose. A
 // level from the map has a goal to reach and perks that bend these rules:
 // `game.rules` is what perks.js makes of them.
 
-import { doesFor, isAbout, kinds, pickChallenge } from './challenges.js';
+import { doesFor, isAbout, pickChallenge } from './challenges.js';
 import { GOALS } from './goals.js';
 import { HAPPENINGS } from './happenings.js';
 import { COLS, ROWS, CELLS, apart, around, dropHeight, lines, touching, within } from './hex.js';
-import { DUOS, JOKER, affinity, isLetters, pickLetter, worth } from './letters.js';
+import { DUOS, JOKER, affinity, pickLetter, worth } from './letters.js';
 import { findWords } from './lexicon.js';
-import { PERKS, rulesFor } from './perks.js';
+import { rulesFor } from './perks.js';
 
 /** Shorter words never make a power letter, whatever the level. */
 export const LONG = 5;
@@ -45,9 +45,6 @@ export const powerFor = (length, rules) => powersWith(rules).find(({ from }) => 
 
 /** In the endless game each new level brings one of these, over and over. */
 export const GIFTS = ['bomb', 'bolt', 'bomb', 'queen'];
-
-/** What can sit in a cell besides a letter. */
-const THINGS = ['rock', 'goo', 'baby'];
 
 /** Seconds between the letters of a word as they go, one after another. */
 export const RIPPLE = 0.025;
@@ -97,29 +94,6 @@ const isWild = (tile) => tile.power === 'queen' || tile.ch === JOKER;
 const leftover = ({ power }) => (power ? 200 : 40);
 const total = (n) => Array.from({ length: n }, (_, i) => i);
 
-/** Everything that came after the first version, so that older saves have it. */
-const newer = () => ({
-  gifts: [], // powers for the next bees to bring
-  stage: null, // the level of the map being played, from levels.js
-  goal: null, // how far along its goal is
-  won: false,
-  asks: [], // challenges: the two of the level, or the one the endless game has on offer
-  askIn: TUNING.askFirst,
-  asked: [], // the kinds of the last few it offered
-  clocks: {}, // seconds until the next of each happening
-  owed: 0, // letters on their way whatever the pace
-  frozen: 0, // seconds the bees stay away
-  dark: 0, // seconds until the light is back
-  daylight: 0,
-  burst: false, // the second chance has been used
-  twin: '',
-  last: '', // the word made last
-  times: [], // when the last few were made
-  run: 0, // how many came quickly, one after another
-  helped: false, // the help has come
-  stuckFor: 0,
-});
-
 export class Game {
   #searched = '';
   #wordless = false;
@@ -138,14 +112,14 @@ export class Game {
   /** @param {{seed?: number, stage?: object, tuning?: object}} [options] stage: a level from levels.js */
   static create(lexicon, { seed = 1, stage = null, tuning = TUNING } = {}) {
     const game = new Game(lexicon, {
-      ...newer(),
-      v: 1,
       seed: seed | 0,
       nextId: 1,
       time: 0,
       columns: Array.from({ length: COLS }, () => []),
       bees: [],
       spawnIn: 1.4,
+      gifts: [], // powers for the next bees to bring
+      owed: 0, // letters on their way whatever the pace
       level: 1,
       cleared: 0,
       score: 0,
@@ -153,11 +127,26 @@ export class Game {
       letters: 0,
       best: null, // { word, points }
       longest: '',
+      last: '', // the word made last
+      times: [], // when the last few were made
+      run: 0, // how many came quickly, one after another
       made: { bomb: 0, bolt: 0, queen: 0 },
       full: false,
+      burst: false, // the second chance has been used
       over: false,
-      stage,
+      won: false,
+      stage, // the level of the map being played
+      goal: null, // how far along its goal is
+      asks: [], // challenges: the two of the level, or the one the endless game has on offer
       askIn: tuning.askFirst,
+      asked: [], // the kinds of the last few it offered
+      clocks: {}, // seconds until the next of each happening
+      frozen: 0, // seconds the bees stay away
+      dark: 0, // seconds until the light is back
+      daylight: 0,
+      twin: '',
+      helped: false, // the help has come
+      stuckFor: 0,
     }, tuning);
     const { s, rules } = game;
     s.grace = rules.grace;
@@ -172,17 +161,6 @@ export class Game {
       if (s.goal.type === 'babies') game.#placeBaby();
     }
     return game;
-  }
-
-  /** Rebuild a saved game, or return null if the save is not usable. */
-  static restore(lexicon, saved, tuning = TUNING) {
-    if (!isValidState(saved)) return null;
-    // Before the challenges of a level were fixed there was one at a time, `ask`.
-    const { ask, stars, ...state } = structuredClone(saved);
-    if (state.stage && stars !== undefined) return null; // that level has changed
-    if (ask) state.asks = [{ ...ask, need: 1, have: 0 }];
-    if (!dropHoney(state)) return null;
-    return new Game(lexicon, Object.assign(newer(), state), tuning);
   }
 
   random = () => {
@@ -1257,42 +1235,5 @@ export class Game {
     const slope = (col) => (place === 'left' ? col * 0.9 : place === 'right' ? (COLS - 1 - col) * 0.9 : 0);
     const lowest = Math.min(...free.map((col) => height(col) + slope(col)));
     return this.oneOf(free.filter((col) => height(col) + slope(col) === lowest));
-  }
-}
-
-/**
- * Four letters used to make a honey letter, which doubled the points of a word.
- * In a game saved back then those are plain letters now, and so they are when an
- * old copy of the game has gone on with a new one for a while: that one may have
- * honey letters without having counted any. Returns false for a level that
- * counted them or the points: it asks for less today, so that one has to start
- * afresh.
- */
-function dropHoney(s) {
-  const counted = ({ type, kind = type, power }) => power === 'honey' || ['powers', 'score', 'points'].includes(kind);
-  if (s.stage && s.made?.honey !== undefined && [s.goal, ...(s.asks ?? [])].some(counted)) return false;
-  s.asks = (s.asks ?? []).filter(({ power }) => power !== 'honey'); // the endless game brings another
-  s.gifts = (s.gifts ?? []).filter((power) => power !== 'honey');
-  for (const tile of [...s.columns.flat(), ...s.bees]) if (tile.power === 'honey') tile.power = null;
-  delete s.made?.honey;
-  return true;
-}
-
-function isValidState(s) {
-  const isTile = (tile) => (tile.what ? THINGS.includes(tile.what) : isLetters(tile.ch)) && Number.isInteger(tile.id);
-  try {
-    return s.v === 1 && !s.over
-      && s.columns.length === COLS
-      && s.columns.every((column) => column.length <= ROWS && column.every((tile) => isTile(tile) && Number.isFinite(tile.y)))
-      && Array.isArray(s.bees) && s.bees.every((bee) => isTile({ ...bee, ...bee.twist }) && bee.col >= 0 && bee.col < COLS)
-      && (s.gifts === undefined || (Array.isArray(s.gifts) && s.gifts.every((power) => ['honey', ...GIFTS].includes(power))))
-      && [s.score, s.level, s.cleared, s.grace, s.spawnIn, s.seed, s.nextId].every(Number.isFinite)
-      && s.level >= 1
-      && [...(s.asks ?? []), ...(s.ask ? [{ have: 0, need: 1, ...s.ask }] : [])]
-        .every(({ kind, have, need }) => kinds.includes(kind) && Number.isFinite(have) && need > 0)
-      && (!s.stage || (s.goal.type in GOALS && Number.isFinite(s.goal.have) && s.goal.need > 0
-        && s.stage.n >= 1 && s.stage.pace > 0 && s.stage.perks.every((perk) => perk.split(':')[0] in PERKS)));
-  } catch {
-    return false;
   }
 }

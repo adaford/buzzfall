@@ -903,7 +903,7 @@ export class Renderer {
       let view = this.bees.get(bee.id);
       const tx = line?.get(bee.id) ?? this.cellX(bee.col);
       if (!view) {
-        // Start off screen, or part-way in for a game that was just resumed.
+        // Start off screen, or as far in as it has come by now.
         const from = bee.side < 0 ? -this.r * 2 : this.width + this.r * 2;
         const left = bee.in / (bee.lead || 1);
         view = { x: tx + (from - tx) * left * left, y: this.lane, side: -bee.side, phase: bee.id * 1.7, was: bee.in };

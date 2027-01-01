@@ -276,8 +276,6 @@ test('each new level sends a bee with a power letter, one kind after another', (
       game.s.level = level;
       game.s.spawnIn = 3;
       assert.equal(game.submit(ids(game, [[0, 0], [1, 0], [2, 0]])).levels, 1);
-      // It must come out the same after a saved game is picked up again.
-      game.s = Game.restore(SMALL, JSON.parse(JSON.stringify(game.s))).s;
       const gifts = [];
       for (let t = 0; t < 4; t += 1 / 60) {
         game.events = [];
@@ -450,65 +448,14 @@ test('the bees also hurry when there is no word to find', () => {
   assert.ok(letters('') >= before + 4, `${letters('')}`);
 });
 
-// ------------------------------------------------------------------- saving
-
-test('a saved game carries on exactly where it stopped', () => {
+test('all of a game is in its state: a copy of that plays on just the same', () => {
   const run = (game, seconds) => { for (let i = 0; i < seconds * 60; i++) game.update(1 / 60); };
   const first = Game.create(SMALL, { seed: 11 });
   run(first, 9.3);
-  const copy = Game.restore(SMALL, JSON.parse(JSON.stringify(first.s)));
+  const copy = new Game(SMALL, JSON.parse(JSON.stringify(first.s)));
   run(first, 20);
   run(copy, 20);
   assert.deepEqual(copy.s, first.s);
-});
-
-test('a game saved by an older version still opens and plays on', () => {
-  const old = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 3 }).s));
-  old.v = 1; // a new number would throw away every game in progress
-  delete old.gifts; // came later, as did the power a bee may carry
-  delete old.asks; // there was one at most, with its text
-  old.ask = { kind: 'ends', letter: 't', text: 'End a word with T', left: 30, time: 45 };
-  old.bees = [{ id: 900, ch: 'e', col: 2, in: 0.4, lead: 1, side: 1, waiting: false }];
-  const game = Game.restore(SMALL, old);
-  settle(game, 5);
-  assert.equal(game.find(game.s.columns[2][3].id).tile.power, null);
-  assert.deepEqual(game.s.gifts, []);
-  assert.deepEqual(game.s.asks.map(({ kind, need, have }) => [kind, need, have]), [['ends', 1, 0]]);
-  assert.equal(game.s.ask, undefined);
-});
-
-test('a game from when four letters made a honey letter goes on with plain letters', () => {
-  const old = JSON.parse(JSON.stringify(board([[['c', 'honey'], ['x', 'bomb']], ['a'], [['t', 'honey']]]).s));
-  const offer = { need: 1, have: 0, left: 30, time: 45 };
-  Object.assign(old, {
-    made: { honey: 3, bomb: 1, bolt: 0, queen: 0 },
-    gifts: ['honey', 'queen'],
-    bees: [{ id: 900, ch: 'e', power: 'honey', col: 5, in: 9, lead: 9, side: 1, waiting: false }],
-    asks: [{ kind: 'power', power: 'honey', ...offer }],
-  });
-  const game = Game.restore(SMALL, old);
-  assert.deepEqual(game.tiles().map(({ tile }) => tile.power), [null, 'bomb', null, null]);
-  assert.deepEqual([game.s.bees[0].power, game.s.gifts, game.s.asks, game.s.made], [null, ['queen'], [], { bomb: 1, bolt: 0, queen: 0 }]);
-  assert.ok(!JSON.stringify(game.s).includes('honey'));
-  assert.equal(game.submit(ids(game, along(3))).points, 50);
-  const asks = [{ kind: 'points', n: 200, ...offer }];
-  assert.deepEqual(Game.restore(SMALL, { ...old, asks }).s.asks, asks, 'any other challenge stays');
-  // An old copy of the game went on with a new one: its gift came without being counted.
-  const back = Game.restore(SMALL, { ...old, made: { bomb: 1, bolt: 0, queen: 0 } });
-  assert.ok(back && !JSON.stringify(back.s).includes('honey'));
-});
-
-test('damaged or finished saves are refused, not crashed on', () => {
-  const good = JSON.parse(JSON.stringify(Game.create(SMALL, { seed: 5 }).s));
-  assert.ok(Game.restore(SMALL, structuredClone(good)));
-  const ask = { kind: 'ends', letter: 't', need: 1, have: 0, left: 30, time: 45 };
-  assert.ok(Game.restore(SMALL, { ...good, asks: [ask] }));
-  for (const bad of [
-    { ...good, asks: [{ ...ask, kind: 'dance' }] }, { ...good, asks: [{ ...ask, have: null }] }, { ...good, asks: 7 },
-    null, undefined, 5, 'x', {}, [], { ...good, v: 0 }, { ...good, over: true }, { ...good, columns: [] },
-    { ...good, score: 'lots' }, { ...good, level: 0 }, { ...good, bees: null }, { ...good, gifts: ['cake'] },
-    { ...good, columns: good.columns.map(() => [{ id: 1, ch: '!', y: 0 }]) }, { ...good, columns: null, made: { honey: 1 } },
-  ]) assert.equal(Game.restore(SMALL, bad), null, JSON.stringify(bad)?.slice(0, 60));
 });
 
 // --------------------------------------------------------------- everything

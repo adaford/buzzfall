@@ -43,7 +43,7 @@ export function setUp(effects) {
   $('pause').innerHTML = icon('pause');
 }
 
-/** Show a game that starts or goes on. @param {boolean[]} owned the stars that the player has already */
+/** Show a new game. @param {boolean[]} owned the stars that the player has already */
 export function begin(next, owned) {
   game = next;
   const { s, rules } = game;
@@ -65,7 +65,7 @@ export function begin(next, owned) {
   written.delete('sun');
   $('perks').innerHTML = (s.stage?.perks ?? []).map(badge).join('');
   $('side').classList.toggle('few', !s.stage || s.stage.perks.length < 3);
-  if (s.time < 0.5) again(todo, 'deal');
+  again(todo, 'deal');
   hideWord();
   tick(0);
   paintLegend();

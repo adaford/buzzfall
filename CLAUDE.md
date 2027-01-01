@@ -30,6 +30,8 @@ so a push to `main` is a release.
 - A level takes 2 to 5 minutes, more for the harder ones, and must not be easy.
 - It must be plain how to earn each star: before, during and after a level.
 - Play on the main menu shows the map at the player's level, and opens nothing.
+- Games are never saved. Whoever leaves a level, or Endless, starts afresh the next
+  time. Only the stars, the best score and the settings stay.
 - Lively menus: things should bounce, pop and shine.
 - Keep help text to a sentence or two.
 
@@ -48,9 +50,8 @@ so a push to `main` is a release.
 
 - There are two kinds of game with one engine: Endless, and levels of the map.
   `game.rules` is what the perks of the level make of the rules in `js/perks.js`.
-- `game.s` is the whole game as plain JSON and is saved as it is. Give a new
-  field a value for older saves in `newer()` in `js/engine.js`. Raise `v` only
-  when old games cannot be carried over: that throws them away.
+- `game.s` is the whole game as plain JSON. To set up a board for a check, change a
+  copy of it and give that to `buzzfall.begin(state)`.
 - `buzzfall.map` in the phone's storage holds the stars. Never lose those: only
   the player's own "Reset progress" on the main menu empties it.
 - The engine never touches the page, and the renderer never changes the game. The

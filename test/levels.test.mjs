@@ -188,7 +188,6 @@ test('Backwards: the last letter first', () => {
   assert.deepEqual(result.letters, ['t', 'a', 'c'], 'what each tile stood for, in the order touched');
   const wrong = (word) => { const { text, why } = spell(['backwards'], word).result; return `${text}: ${why}`; };
   assert.deepEqual([wrong('xqz'), wrong('cat')], ['zqx: Not in our list', 'tac: Spell it backwards']);
-  assert.ok(Game.restore(ALL, spell(['backwards'], 'neeu*').game.s), 'a Queen that ends as the Q of QUEEN');
   const game = level(['backwards'], { columns: row('yenoh') });
   const found = game.words().find(({ word }) => word === 'honey');
   assert.ok(game.preview(found.path).ok);
@@ -446,7 +445,7 @@ test('someone who keeps losing a level gets a queen when the hive fills up, calm
     const most = ['long', 'powers'].includes(stage.goal.type) ? 0.56 : 0.72; // more time does not make long words any likelier
     assert.ok(toDo(before) < toDo(stage) * most && toDo(before) >= toDo(stage) * 0.5, `level ${n}: ${toDo(before)} of ${toDo(stage)}`);
     assert.ok(goalText(before.goal).length <= (before.goal.words ? 90 : 31), `level ${n}: ${goalText(before.goal)}`);
-    assert.ok(Game.restore(ALL, JSON.parse(JSON.stringify(Game.create(ALL, { stage: before }).s))));
+    assert.ok(Game.create(ALL, { stage: before }).s.goal.need > 0, `level ${n}`);
   }
 });
 
@@ -946,29 +945,6 @@ test('a challenge for the score is done by a word, by lightning, or by the lette
   }
 });
 
-test('a level in progress is kept with its challenges, but not one from before they were fixed', () => {
-  const game = level([], { columns: [...row('cat'), ['x'], ['x']], asks: ['ends t 3', 'length 7'] });
-  game.submit(ids(game, flat(3)));
-  const saved = JSON.parse(JSON.stringify(game.s));
-  assert.deepEqual(Game.restore(ALL, saved).s.asks, game.s.asks);
-  const { asks, ...old } = saved;
-  assert.equal(Game.restore(ALL, { ...old, stars: 1, ask: null }), null);
-});
-
-test('a level from when four letters made a honey letter goes on, unless it counted those or the points', () => {
-  const goesOn = (goal, ...asks) => {
-    const { s } = level([], { goal, asks });
-    s.made.honey = 2;
-    s.columns[3][0].power = 'honey';
-    const game = Game.restore(ALL, JSON.parse(JSON.stringify(s)));
-    if (game) assert.deepEqual([game.tileAt(3, 0).power, game.s.asks.length, game.s.made.honey], [null, asks.length, undefined]);
-    return Boolean(game);
-  };
-  assert.ok(goesOn({ type: 'words', need: 30 }, 'ends n 2', 'power bomb'));
-  for (const type of ['powers', 'score']) assert.ok(!goesOn({ type, need: 30 }, 'ends n 2', 'length 6'), type);
-  for (const ask of ['power honey 2', 'points 600', 'score 9000']) assert.ok(!goesOn({ type: 'words', need: 30 }, 'ends n 2', ask), ask);
-});
-
 test('topics hold only words from our list, and enough of them', () => {
   for (const [name, { ask, many, words }] of Object.entries(TOPICS)) {
     assert.ok(ask.length <= 26 && many.length <= 20 && words.size > 100, name);
@@ -1025,7 +1001,7 @@ test('every level is a mixture that goes together and can be done', () => {
     assert.ok(goalText(goal).length <= (goal.type === 'spell' ? 90 : 31), `${what}: ${goalText(goal)}`);
     run(game, 6);
     assert.ok(game.words({ limit: 3 }).length || game.count < 20, `${what}: nothing to spell`);
-    assert.ok(Game.restore(ALL, JSON.parse(JSON.stringify(game.s))), `${what}: cannot be saved`);
+    assert.deepEqual(JSON.parse(JSON.stringify(game.s)), game.s, `${what}: not plain JSON`);
   }
   assert.deepEqual(Object.keys(PERKS).filter((id) => !used.has(id)), [], 'every perk is on the map');
 });
@@ -1090,10 +1066,7 @@ test('any mixture of perks and goals can be played without breaking', () => {
     for (let step = 0; step < 30 * 70 && !game.s.over; step++) {
       game.update(1 / 30, { path });
       game.events = [];
-      if (step % 500 === 250 && !game.s.over) {
-        game = Game.restore(ALL, JSON.parse(JSON.stringify(game.s)));
-        assert.ok(game, `${what}: the save is refused`);
-      }
+      if (step % 500 === 250) game = new Game(ALL, JSON.parse(JSON.stringify(game.s))); // all of it is in there
       const tiles = game.tiles();
       assert.equal(new Set(tiles.map(({ tile }) => tile.id)).size, tiles.length, what);
       for (const { tile, col, row: r } of tiles) {

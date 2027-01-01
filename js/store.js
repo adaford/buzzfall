@@ -1,10 +1,9 @@
-// What the phone remembers: settings, records, how far you are on the map and
-// the games in progress. Storage can be missing or full (private browsing, for
-// one), so every call is allowed to fail and the game simply carries on.
+// What the phone remembers: settings, records and how far you are on the map,
+// but never a game in progress. Storage can be missing or full (private browsing,
+// for one), so every call is allowed to fail and the game simply carries on.
 
 const RECORD = 'buzzfall.record';
 const MAP = 'buzzfall.map';
-const GAMES = { endless: 'buzzfall.game', level: 'buzzfall.level' };
 
 function read(key) {
   try {
@@ -14,16 +13,16 @@ function read(key) {
   }
 }
 
-/** Returns whether it worked. */
 function write(key, value) {
   try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-    return true;
-  } catch {
-    return false;
-  }
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* it is full, or there is none */ }
 }
+
+// Games in progress were kept here once.
+try {
+  for (const key of ['buzzfall.game', 'buzzfall.level']) localStorage.removeItem(key);
+} catch { /* there is none */ }
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -142,23 +141,11 @@ export function met(ids) {
   saveMap();
 }
 
-// ------------------------------------------------------- games in progress
-
-const unsaved = {}; // those that could not be stored
-
-/** @param {'endless' | 'level'} kind */
-export const loadGame = (kind) => (kind in unsaved ? unsaved[kind] : read(GAMES[kind]));
-
-export function saveGame(kind, state) {
-  if (write(GAMES[kind], state)) delete unsaved[kind];
-  else unsaved[kind] = state;
-}
-
 // ------------------------------------------------------------ a fresh start
 
 /** Is there anything that a reset would take away? */
 export const hasPlayed = () => Boolean(progress.stars.length || progress.seen.length || record.taught.length
-  || record.games || record.best || Object.keys(GAMES).some((kind) => loadGame(kind)));
+  || record.games || record.best);
 
 /** Forget everything but the settings. There is no way back. */
 export function reset() {
@@ -166,5 +153,4 @@ export function reset() {
   write(RECORD, record);
   Object.assign(progress, { since: Math.max(Date.now(), progress.since + 1), stars: [], done: [], seen: [], losses: {} });
   write(MAP, progress);
-  for (const kind of Object.keys(GAMES)) saveGame(kind, null);
 }

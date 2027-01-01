@@ -5,8 +5,8 @@
 // has no stars. It brings one challenge at a time, against the clock, and picks
 // it to suit the letters on the board.
 //
-// A challenge is plain JSON, as it is saved with the game: { kind, need, have }
-// and whatever its kind needs.
+// A challenge is plain JSON, as is all of the game: { kind, need, have } and
+// whatever its kind needs.
 
 import { TOPICS, fitsTopic } from './topics.js';
 

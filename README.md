@@ -33,6 +33,8 @@ challenge also blows up most of the hive. Reaching the goal ends the level, and
 only then are the stars yours, so do the challenges on the way. A star you missed
 can be earned another time. **Reset progress** on the main menu starts it all over.
 
+Games are not saved: leave a level, and it starts afresh the next time.
+
 **Endless.** No goal and no perks. Now and then there is a challenge to do in
 time, for a big boom. The bees speed up until you lose.
 

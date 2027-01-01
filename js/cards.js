@@ -51,9 +51,8 @@ let spin = 0; // goes up to stop the reels
  * @param {object} options
  * @param {boolean[]} options.stars which ones it has given before
  * @param {boolean} options.reels roll the perks in
- * @param {number} [options.other] the level of a game that playing this one ends
  */
-export function level(stage, { stars, reels, other }) {
+export function level(stage, { stars, reels }) {
   const { n, hard, perks, help = [] } = stage;
   const fresh = perks.map((perk) => describe(perk).id).filter((id) => !progress.seen.includes(id));
   $('card').classList.toggle('hard', hard);
@@ -64,7 +63,6 @@ export function level(stage, { stars, reels, other }) {
     howToGet(stage),
     !knowsStars() && 'The goal ends the level, so do the purple ones on the way!',
     help.length && 'A Queen will come when the hive fills up.',
-    other && `This ends your game of level ${other}.`,
   ].filter(Boolean);
   $('card-tip').innerHTML = tips.join('<br>');
   $('card-tip').hidden = !tips.length;
@@ -118,7 +116,6 @@ export function pause({ s }, owned) {
   $('paused-goal').hidden = Boolean(s.stage);
   $('paused-goal').innerHTML = `Level ${s.level}`;
   $('paused-perks').innerHTML = perkLines(s.stage?.perks ?? []);
-  $('quit').textContent = s.stage ? 'Map' : 'Main menu';
 }
 
 // ----------------------------------------------------------- the results

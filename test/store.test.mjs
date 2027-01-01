@@ -106,20 +106,22 @@ test('without storage the game goes on for as long as it is open', async () => {
   phone.finished(1, all);
   phone.finished(2, goalOnly);
   phone.remember({ best: 500 });
-  phone.saveGame('level', { v: 1 });
   assert.deepEqual(phone.progress.stars, [3, 1]);
   assert.equal(phone.record.best, 500);
-  assert.deepEqual(phone.loadGame('level'), { v: 1 });
-  phone.saveGame('level', null);
-  assert.equal(phone.loadGame('level'), null);
+});
+
+test('no game in progress is kept, not even one from when they were', async () => {
+  have([3, 2]);
+  for (const key of ['buzzfall.game', 'buzzfall.level']) storage.set(key, '{"v":1}');
+  const phone = await open();
+  assert.deepEqual([...storage.keys()], ['buzzfall.map']);
+  assert.deepEqual(phone.progress.stars, [3, 2], 'the stars stay');
 });
 
 test('a reset forgets everything but the sound, for good', async () => {
   have([3, 2]);
   const phone = await open();
   phone.remember({ sound: false, best: 900, games: 4, taught: ['bomb'] });
-  phone.saveGame('endless', { v: 1 });
-  phone.saveGame('level', { v: 1 });
   assert.equal(phone.hasPlayed(), true);
   phone.reset();
   for (const now of [phone, await open()]) { // and when it is opened again
@@ -127,7 +129,6 @@ test('a reset forgets everything but the sound, for good', async () => {
     assert.equal(now.nextLevel(), 1);
     assert.deepEqual([now.progress.done, now.progress.seen, now.progress.losses], [[], [], {}]);
     assert.deepEqual(now.record, { sound: false, best: 0, games: 0, taught: [] });
-    assert.deepEqual([now.loadGame('endless'), now.loadGame('level')], [null, null]);
   }
   phone.finished(1, first);
   assert.deepEqual(stored().stars, [2]);

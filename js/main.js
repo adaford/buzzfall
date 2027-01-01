@@ -17,7 +17,7 @@ import { $, forgetPictures, middle, number } from './pictures.js';
 import { rankFor } from './ranks.js';
 import { LANE, Renderer, SPARK } from './render.js';
 import {
-  allStars, catchUp, failed, finished, hasPlayed, loadGame, lossesOn, met, nextLevel, progress, record, remember, reset, saveGame, starsFor, starsOf,
+  allStars, catchUp, failed, finished, hasPlayed, lossesOn, met, nextLevel, progress, record, remember, reset, starsFor, starsOf,
 } from './store.js';
 import { WORLDS } from './worlds.js';
 
@@ -58,6 +58,7 @@ let wax = []; // the cells that still had honey when we last looked
 let lostFor = null; // seconds since the hive was lost
 let restFor = 0; // seconds since anything last moved
 let tally = null; // the score counting up on the card of a win
+let toBeat = 0; // the best score when this game began
 let beat = 0;
 let coachFor = 0; // seconds that the hint at the panel stays
 let legendFits = false;
@@ -221,11 +222,6 @@ function back() {
 /** The second half of a double tap must not press a button on the next screen. */
 const tooSoon = () => fx.wiping || performance.now() - openedAt < 350;
 
-/** The game in progress, or null. @param {'endless' | 'level'} kind */
-function saved(kind) {
-  const game = lexicon && Game.restore(lexicon, loadGame(kind));
-  return game && Boolean(game.s.stage) === (kind === 'level') ? game : null;
-}
 const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
 
 // -------------------------------------------------------- the start screen
@@ -233,22 +229,18 @@ const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
 const goHome = () => travel('home', paintHome).then(useNewVersion);
 
 function paintHome() {
-  const level = saved('level');
-  const n = level ? level.s.stage.n : nextLevel();
   const stuck = unloaded || performance.now() > 12000; // as in index.html
   $('play').disabled = !lexicon && !stuck;
   $('play').textContent = lexicon ? 'Play' : stuck ? 'Tap to try again' : 'Loading…';
-  const endless = saved('endless');
-  const more = endless?.s.words ? `Go on from ${number(endless.s.score)}` : record.best ? `Best ${number(record.best)}` : 'How long can you last?';
   $('endless').hidden = !lexicon;
-  $('endless').innerHTML = `Endless<small>${more}</small>`;
+  $('endless').innerHTML = `Endless<small>${record.best ? `Best ${number(record.best)}` : 'How long can you last?'}</small>`;
   $('rank').hidden = !allStars();
   $('rank').innerHTML = `${icon('star')}${allStars()}<span>${rankFor(allStars()).name}</span>`;
   const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   $('install').hidden = !iPhone || installed;
   $('home-reset').hidden = !hasPlayed();
-  setWorld(worldOf(n));
+  setWorld(worldOf(nextLevel()));
 }
 
 /** All progress goes, and the game is as new. */
@@ -277,11 +269,10 @@ const updateMap = () => map.update({ stars: progress.stars, current: nextLevel()
  * @param {boolean} [news.onward] show the next level right away
  */
 async function goToMap({ won = 0, from = 0, onward = false } = {}) {
-  const level = saved('level');
-  const n = level ? level.s.stage.n : nextLevel();
+  const n = nextLevel();
   await travel('map', () => {
     $('map-stars').innerHTML = `${icon('star')}${allStars()}`;
-    $('map-play').innerHTML = `${level ? 'Continue' : 'Play'}<small>Level ${n}</small>`;
+    $('map-play').innerHTML = `Play<small>Level ${n}</small>`;
     $('map-find').hidden = true;
     if (won) map.update({ stars: progress.stars.slice(0, won - 1), current: won });
     else updateMap();
@@ -303,8 +294,7 @@ function pick(n) {
   if (tooSoon() || card) return;
   unlock();
   play('tap');
-  if (saved('level')?.s.stage.n === n) playOn('level');
-  else openLevel(n);
+  openLevel(n);
 }
 
 /** Offer a button back to the player's own level when that is out of sight. */
@@ -317,16 +307,9 @@ function lookForLevel() {
 /** The level, with a little help for someone who keeps losing it. */
 const prepare = (n) => easier(levelAt(n), lossesOn(n), starsOf(n) > 0);
 
-/** The level of a game in progress that playing level n would end, or undefined. */
-function inTheWay(n) {
-  const other = saved('level')?.s.stage.n;
-  return other === n ? undefined : other;
-}
-
 function openLevel(n) {
   stage = prepare(n);
-  relabel($('card-play'), 'Play');
-  cards.level(stage, { stars: starsFor(n), reels: !calm && !rolled.has(n) && !starsOf(n), other: inTheWay(n) });
+  cards.level(stage, { stars: starsFor(n), reels: !calm && !rolled.has(n) && !starsOf(n) });
   rolled.add(n);
   met(stage.perks.map((perk) => perk.split(':')[0]));
   open('card');
@@ -334,17 +317,16 @@ function openLevel(n) {
 }
 
 // ----------------------------------------------------------- playing a game
+// No game is ever saved. Whoever leaves the board starts afresh the next time.
 
-const kind = () => (game.s.stage ? 'level' : 'endless');
-const save = () => saveGame(kind(), game.s);
+/** @param {object} [level] without one it is the endless game */
+const playNew = (level = null) => travel('board', () => begin(Game.create(lexicon, { seed: newSeed(), stage: level })));
 
-const playLevel = (level) => travel('board', () => begin(Game.create(lexicon, { seed: newSeed(), stage: level })));
-const playOn = (which) => travel('board', () => begin(saved(which) ?? Game.create(lexicon, { seed: newSeed() })));
-
-/** @param {Game} next a new game, or one that goes on */
+/** @param {Game} next */
 function begin(next) {
   game = next;
   mode = 'playing';
+  toBeat = record.best;
   const { s, rules } = game;
   const where = s.stage ? worldOf(s.stage.n) : (s.level - 1) % WORLDS.length;
   setWorld(where);
@@ -356,7 +338,6 @@ function begin(next) {
   wax = [...(s.goal?.cells ?? [])];
   hud.begin(game, s.stage ? starsFor(s.stage.n) : []);
   $('alarm').classList.toggle('on', s.full);
-  if (s.time > 0.5) return;
   if (s.stage && !record.taught.includes('stars')) {
     soon(3, () => {
       if (mode !== 'playing') return; // the next time, then
@@ -373,8 +354,8 @@ function pause() {
   if (mode !== 'playing') return;
   mode = 'paused';
   dropPath();
-  save();
-  relabel($('restart'), 'Start over');
+  if (!game.s.stage) remember({ best: game.s.score }); // the phone may close the game while it is out of sight
+  labelWaysOut();
   cards.pause(game, game.s.stage ? starsFor(game.s.stage.n) : []);
   open('paused');
   wake(); // one more frame, to blank the letters
@@ -387,29 +368,34 @@ function resume() {
   paint();
 }
 
-/** Buttons that would throw away a game ask for a second tap. */
-function relabel(button, text) {
-  button.textContent = text;
-  delete button.dataset.sure;
+/** The buttons that throw away the game. They ask for a second tap. */
+function labelWaysOut() {
+  for (const [id, text] of [['restart', 'Start over'], ['quit', game.s.stage ? 'Map' : 'Main menu']]) {
+    $(id).textContent = text;
+    delete $(id).dataset.sure;
+  }
 }
 
-function isSure(button) {
-  if (button.dataset.sure) return true;
-  button.textContent = 'Tap again';
-  button.dataset.sure = 'yes';
+function isSure(id) {
+  if ($(id).dataset.sure) return true;
+  labelWaysOut(); // only one of them asks at a time
+  $(id).textContent = 'Tap again';
+  $(id).dataset.sure = 'yes';
   openedAt = performance.now(); // a quick double tap does not count
   return false;
 }
 
 function restart() {
   const { s } = game;
-  if (s.stage) {
-    playLevel(prepare(s.stage.n));
-    return;
-  }
-  if (s.words) keepScore(s);
-  saveGame('endless', null);
-  playOn('endless');
+  if (!s.stage && s.words) keepScore(s);
+  playNew(s.stage && prepare(s.stage.n));
+}
+
+function quit() {
+  const { s } = game;
+  if (!s.stage && s.words) keepScore(s);
+  if (s.stage) goToMap({ from: s.stage.n });
+  else goHome();
 }
 
 function keepScore({ score }) {
@@ -433,7 +419,6 @@ function win() {
   const { n } = s.stage;
   const news = { n, stars: game.stars, before: starsFor(n), rank: rankFor(allStars()).name };
   news.first = finished(n, news.stars);
-  saveGame('level', null);
   renderer.onWon(game);
   // Give the last word its moment, and a challenge done with it its bang.
   const busy = renderer.busyFor + 0.55;
@@ -499,15 +484,14 @@ function lose(why) {
     .map(({ word }) => word)
     .filter((word) => lexicon.suggests(word))
     .sort((a, b) => b.length - a.length)[0];
-  saveGame(kind(), null);
   if (!s.stage) {
     play('over');
-    const { best, games } = record;
+    const { games } = record;
     keepScore(s);
     soon(1.5, () => {
       mode = 'done';
-      const isBest = s.score > best && games > 0;
-      cards.over(game, { best: Math.max(best, s.score), isBest, hiding });
+      const isBest = s.score > toBeat && games > 0;
+      cards.over(game, { best: Math.max(toBeat, s.score), isBest, hiding });
       $('share').hidden = !navigator.share;
       open('over');
       if (isBest) play('best');
@@ -636,7 +620,6 @@ function letGo() {
   }
   hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.3 : 0.05, result.asks);
   if (result.boom) challengeDone();
-  save();
 }
 
 function challengeDone() {
@@ -711,7 +694,7 @@ function listen() {
     run();
   });
   tap('play', () => (lexicon ? goToMap() : location.reload()));
-  tap('endless', () => playOn('endless'));
+  tap('endless', () => playNew());
   tap('rank', showNextRank);
   tap('home-book', () => lookUp('book'));
   tap('home-help', () => lookUp('help'));
@@ -721,23 +704,20 @@ function listen() {
   tap('map-home', goHome);
   tap('map-book', () => lookUp('book'));
   tap('map-find', () => map.goTo(nextLevel(), true));
-  tap('map-play', () => {
-    if (saved('level')) playOn('level');
-    else openLevel(nextLevel());
-  });
+  tap('map-play', () => openLevel(nextLevel()));
   tap('card-close', () => open(null));
-  tap('card-play', () => (!inTheWay(stage.n) || isSure($('card-play'))) && playLevel(stage));
+  tap('card-play', () => playNew(stage));
   for (const id of ['pause', 'todo']) tap(id, pause);
   tap('resume', resume);
-  tap('restart', () => isSure($('restart')) && restart());
-  tap('quit', () => (game.s.stage ? goToMap() : goHome()));
+  tap('restart', () => isSure('restart') && restart());
+  tap('quit', () => isSure('quit') && quit());
   tap('paused-help', () => lookUp('help'));
   tap('next', () => goToMap({ won: Number($('next').dataset.won), onward: true }));
   tap('won-map', () => goToMap({ won: Number($('next').dataset.won), from: game.s.stage.n }));
-  tap('won-again', () => playLevel(prepare(game.s.stage.n)));
-  tap('retry', () => playLevel(prepare(game.s.stage.n)));
+  tap('won-again', () => playNew(prepare(game.s.stage.n)));
+  tap('retry', () => playNew(prepare(game.s.stage.n)));
   tap('lost-map', () => goToMap({ from: game.s.stage.n }));
-  tap('again', () => playOn('endless'));
+  tap('again', () => playNew());
   tap('over-home', goHome);
   tap('share', share);
   tap('help-done', back);
@@ -1083,9 +1063,9 @@ if (new URLSearchParams(location.search).has('debug')) {
   window.buzzfall = {
     renderer, record, progress, map, fx, pause, resume, layout, openLevel, goToMap, goHome,
     levelAt, parseLevel,
-    /** Go straight to a board: a saved state, or a new game of a level (see levels.js) or without end. */
-    begin: (state, level = null) => arrive('board', () => begin((state && Game.restore(lexicon, state))
-      || Game.create(lexicon, { seed: newSeed(), stage: level }))),
+    /** Go straight to a board: a copy of some game.s, or a new game of a level (see levels.js) or without end. */
+    begin: (state, level = null) => arrive('board', () => begin(state ? new Game(lexicon, structuredClone(state))
+      : Game.create(lexicon, { seed: newSeed(), stage: level }))),
     get game() { return game; },
     get place() { return place; },
     get mode() { return mode; },

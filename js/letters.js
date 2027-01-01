@@ -17,9 +17,6 @@ export const DUOS = ('th th er er er in in st st re re ed ed es an on en ar or a
 /** What a tile's letters are worth. A joker counts as one. */
 export const worth = (ch) => VALUES[ch] ?? [...ch].reduce((sum, letter) => sum + (VALUES[letter] ?? 1), 0);
 
-/** Is this something a tile can say? */
-export const isLetters = (ch) => ch in VALUES || ch === JOKER || ch === 'ing' || DUOS.includes(ch);
-
 const WEIGHTS = {
   a: 8.6, e: 11.4, i: 7.4, o: 7.0, u: 3.4,
   r: 6.6, s: 6.8, t: 6.6, n: 6.0, l: 5.2, d: 4.0, c: 3.4, m: 2.8, p: 3.1,
