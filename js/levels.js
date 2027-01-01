@@ -38,12 +38,12 @@ spell song beetle leaf lemon candy, chunk ou, score 8000 | twins | 1.11
 words 25, topic job 2, clear 18 | slow upside | 0.86
 score 5000, starts b 4, mirror 2 | queen rows | 1.21
 long 14 5+, power bolt 3, points 650 3 | jokers windy:r | 0.88
-hold 170, score 8000, chunk ing 2 | duos dry | 1.00
+hold 170, score 7500, chunk ing 2 | duos dry | 1.00
 babies 7, twice o 3, length 6 5 | freeze | 0.80
 wax block 2, power queen, clear 30 | ings sunset | 1.00 | 250
 long 19 5+, ends p 5, points 700 3 | plural | 0.77
 score 13750, without a 6 4, topic animal 6 | surge four | 0.60
-spell summer lemon fern berry plum turtle seed maple sugar branch, length 6 2, chunk er 5 | bigbombs mystery | 0.91
+spell summer lemon fern berry plum, length 6 4, has v 5 | bigbombs mystery | 0.86
 powers 15, starts f 5, power bolt 4 | tidy fast | 0.94
 words 40, has w 5, points 1200 | queen rows ice | 0.99
 hold 180, chunk ai 3, length 8 | delivery flood:t | 0.63
@@ -100,7 +100,7 @@ wax block 3, power bomb 7, score 9500 | freeze upside | 0.72
 spell marmalade buttercup turtle sunburn rainbow, topic color 3, chunk ou 5 | storm surge different short | 0.45
 words 50, score 10250, has v 6 | plural windy:l | 0.75
 babies 13, length 7 3, clear 40 | friendly thief | 0.70
-words 64, without e 6 2, score 12000 | freeze mystery strict | 0.88
+words 50, without e 6 3, score 12250 | freeze mystery strict | 0.77
 spell mushroom popcorn meadow blossom garden picnic, starts h 7, points 900 | tidy low | 0.70
 words 27, ends e 6, power queen 2 | plural shuffle five | 0.71
 long 11 6+, topic job 5, length 7 5 | friendly turns goo | 8.00
@@ -124,7 +124,7 @@ babies 12, has v 5, score 16750 | hints thief four | 0.58
 powers 22, twice o 6, clear 35 | vowelblast waves fickle | 0.80
 score 18750, chunk ck 2, topic number 5 | surge norepeat strict tricky | 0.65
 words 47, length 6 6, twice r 6 | delivery messy noends | 0.49
-babies 12, score 8500, points 700 2 | bigbombs mystery missing:e | 0.84
+babies 9, score 10500, points 700 4 | bigbombs mystery missing:e | 0.81
 words 51, topic job 5, power queen | vowelblast thief snowball | 1.04
 babies 10, without e 7 3, chunk th 4 | ings moon four | 0.68
 score 11750, twice a 4, length 7 2 | delivery flood:n narrow | 0.63
@@ -157,7 +157,7 @@ words 53, score 19750, without e 6 5 | storm rocks short | 0.42
 long 30 5+, points 400 4, length 7 4 | tidy nopower sunset | 0.71 | 285
 words 60, chunk ing, ends h 6 | leak rows missing:a | 0.70
 score 7250, power bolt 2, clear 25 | streak backwards messy vowels | 1.12
-powers 56, topic animal 4, has j | plural duos mystery | 0.43
+powers 27, chunk th 3, has v 5 | plural duos mystery | 0.62
 words 65, score 14750, power queen 2 | second ticking | 0.68
 long 25 5+, chunk ou 2, without e 7 | vowelblast moon dry | 0.63
 babies 13, vowels 4, length 9 | queen ings twins | 0.63

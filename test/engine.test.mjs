@@ -182,7 +182,7 @@ test('qu is one tile and two letters', () => {
 });
 
 test('a word of four letters makes no power letter, and a power letter in it adds nothing to its points', () => {
-  for (const power of [null, 'bomb', 'bolt']) {
+  for (const power of [null, 'bomb', 'bolt', 'queen']) {
     const game = board([['c'], [['a', power]], ['t'], ['s']]);
     const path = ids(game, along(4));
     const worth = 10 * (VALUES.c + VALUES.a + VALUES.t + VALUES.s) * 2;
@@ -290,7 +290,7 @@ test('each new level sends a bee with a power letter, one kind after another', (
       assert.equal(game.find(id).tile.power, power);
       got.push(power);
     }
-    assert.deepEqual(got, [...GIFTS, ...GIFTS.slice(0, 2)]);
+    assert.deepEqual(got, ['bomb', 'bolt', 'bomb', 'queen', 'bomb', 'bolt']);
   }
 });
 
@@ -493,6 +493,9 @@ test('a game from when four letters made a honey letter goes on with plain lette
   assert.equal(game.submit(ids(game, along(3))).points, 50);
   const asks = [{ kind: 'points', n: 200, ...offer }];
   assert.deepEqual(Game.restore(SMALL, { ...old, asks }).s.asks, asks, 'any other challenge stays');
+  // An old copy of the game went on with a new one: its gift came without being counted.
+  const back = Game.restore(SMALL, { ...old, made: { bomb: 1, bolt: 0, queen: 0 } });
+  assert.ok(back && !JSON.stringify(back.s).includes('honey'));
 });
 
 test('damaged or finished saves are refused, not crashed on', () => {

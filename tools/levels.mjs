@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { challengeText, doesFor, isAbout, parseChallenge } from '../js/challenges.js';
-import { LONG, lettersFor, powersWith } from '../js/engine.js';
+import { fewestFor, lettersFor, powersWith } from '../js/engine.js';
 import { goalText } from '../js/goals.js';
 import { LEVEL_COUNT, WAX, isHard, levelAt, parseLevel } from '../js/levels.js';
 import { PERKS, goTogether, rulesFor } from '../js/perks.js';
@@ -348,7 +348,7 @@ function candidates(n, { goal, perks }, topics) {
   const random = randomFrom(n * 1409 + 11);
   const rules = rulesFor(perks);
   const [type] = goal.split(' ');
-  const size = type === 'long' ? parseInt(goal.split(' ').at(-1), 10) : type === 'powers' ? LONG : rules.min;
+  const size = type === 'long' ? parseInt(goal.split(' ').at(-1), 10) : type === 'powers' ? fewestFor(rules) : rules.min;
   const comes = (letters) => [...letters].every((ch) => !rules.missing.includes(ch) && (!rules.only || rules.only.includes(ch)));
   const all = [
     ...[5, 6, 7, 8, 9].filter((length) => length > size).map((length) => `length ${length}`),

@@ -25,9 +25,19 @@ const POWERS = [
   { from: 6, power: 'bolt' },
   { from: LONG, power: 'bomb' },
 ];
-/** The same with the rules of a level. With Power Surge five letters bring lightning, and no word a bomb. */
-export const powersWith = ({ powers, sooner }) => (powers ? POWERS : [])
-  .map(({ from, power }) => ({ from: from - sooner, power })).filter(({ from }) => from >= LONG);
+/**
+ * The same with the rules of a level. With Power Surge five letters bring
+ * lightning, and no word a bomb. Where only odd or only even lengths count, the
+ * Queen may take one letter more, and a power of the other kind never comes.
+ */
+export const powersWith = ({ powers, sooner, odd }) => {
+  const counts = (length) => length >= LONG && (odd === null || odd === (length % 2 === 1));
+  return (powers ? POWERS : []).map(({ from, power }) => ({ from: from - sooner, power }))
+    .map(({ from, power }) => ({ from: power === 'queen' && !counts(from) ? from + 1 : from, power }))
+    .filter(({ from }) => counts(from));
+};
+/** The fewest letters that make one there, or undefined when no word does. */
+export const fewestFor = (rules) => powersWith(rules).at(-1)?.from;
 /** How many letters it takes to make this one there, or undefined when no word does. */
 export const lettersFor = (power, rules) => powersWith(rules).find((one) => one.power === power)?.from;
 /** What a word of this length makes there, or null. */
@@ -171,7 +181,7 @@ export class Game {
     const { ask, stars, ...state } = structuredClone(saved);
     if (state.stage && stars !== undefined) return null; // that level has changed
     if (ask) state.asks = [{ ...ask, need: 1, have: 0 }];
-    if (state.made?.honey !== undefined && !dropHoney(state)) return null;
+    if (!dropHoney(state)) return null;
     return new Game(lexicon, Object.assign(newer(), state), tuning);
   }
 
@@ -444,7 +454,7 @@ export class Game {
    */
   hint(random = Math.random) {
     const { goal } = this.s;
-    const max = Math.max(4, this.rules.min + 1, goal?.type === 'powers' ? LONG : goal?.size ?? 0);
+    const max = Math.max(4, this.rules.min + 1, goal?.type === 'powers' ? fewestFor(this.rules) : goal?.size ?? 0);
     const isKnown = ({ word }) => this.lexicon.suggests(word);
     const plain = this.#everyday(max);
     const uses = plain.map(({ path }) => (goal && GOALS[goal.type].helps?.(goal, this.preview(path), this)) ?? 0);
@@ -1252,17 +1262,19 @@ export class Game {
 
 /**
  * Four letters used to make a honey letter, which doubled the points of a word.
- * In a game saved back then those are plain letters now. Returns false for a
- * level that counted them or the points: it asks for less today, so that one has
- * to start afresh.
+ * In a game saved back then those are plain letters now, and so they are when an
+ * old copy of the game has gone on with a new one for a while: that one may have
+ * honey letters without having counted any. Returns false for a level that
+ * counted them or the points: it asks for less today, so that one has to start
+ * afresh.
  */
 function dropHoney(s) {
-  const rests = ({ type, kind = type, power }) => power === 'honey' || (s.stage && ['powers', 'score', 'points'].includes(kind));
-  if (s.stage && [s.goal, ...(s.asks ?? [])].some(rests)) return false;
-  s.asks = (s.asks ?? []).filter((ask) => !rests(ask)); // the endless game brings another
+  const counted = ({ type, kind = type, power }) => power === 'honey' || ['powers', 'score', 'points'].includes(kind);
+  if (s.stage && s.made?.honey !== undefined && [s.goal, ...(s.asks ?? [])].some(counted)) return false;
+  s.asks = (s.asks ?? []).filter(({ power }) => power !== 'honey'); // the endless game brings another
   s.gifts = (s.gifts ?? []).filter((power) => power !== 'honey');
   for (const tile of [...s.columns.flat(), ...s.bees]) if (tile.power === 'honey') tile.power = null;
-  delete s.made.honey;
+  delete s.made?.honey;
   return true;
 }
 

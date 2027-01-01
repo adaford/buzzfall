@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { challengeText, doesFor, kinds, parseChallenge, pickChallenge } from '../js/challenges.js';
-import { Game, LONG, TUNING, lettersFor, powerFor } from '../js/engine.js';
+import { Game, TUNING, fewestFor, lettersFor, powerFor, powersWith } from '../js/engine.js';
 import { VALUES } from '../js/letters.js';
 import { GOALS, clock, goalText } from '../js/goals.js';
 import { COLS, ROWS } from '../js/hex.js';
@@ -387,7 +387,17 @@ test('Mystery Letters show themselves once touched', () => {
 test('perks for powers', () => {
   for (const perk of Object.keys(PERKS)) assert.equal(powerFor(4, rulesFor([perk])), null, `${perk}: four letters never make one`);
   assert.deepEqual(['cats', 'honey', 'friend', 'rainbow'].map((word) => spell(['surge'], word).result.power), [null, 'bolt', 'queen', 'queen']);
-  assert.deepEqual(['bomb', 'bolt', 'queen'].map((power) => lettersFor(power, rulesFor(['surge']))), [undefined, 5, 6]);
+  const letters = (...perks) => ['bomb', 'bolt', 'queen'].map((power) => lettersFor(power, rulesFor(perks)));
+  assert.deepEqual([letters(), letters('surge'), letters('nopower')], [[5, 6, 7], [undefined, 5, 6], [undefined, undefined, undefined]]);
+  assert.deepEqual([letters('odd'), letters('even')], [[5, undefined, 7], [undefined, 6, 8]], 'only of a length that counts there');
+  assert.deepEqual([letters('odd', 'surge'), letters('even', 'surge')], [[undefined, 5, 7], [undefined, undefined, 6]]);
+  for (const perk of Object.keys(PERKS)) { // what the help and the key say is what the words do
+    const rules = rulesFor([perk]);
+    for (let n = 5; n <= 10; n++) {
+      if (rules.odd !== null && rules.odd !== (n % 2 === 1)) continue;
+      assert.equal(powersWith(rules).find(({ from, power }) => (power === 'queen' ? n >= from : n === from))?.power ?? null, powerFor(n, rules), `${perk}: ${n}`);
+    }
+  }
   assert.equal(spell(['nopower'], 'honey').result.power, null);
   assert.equal(spell(['nopower'], 'honey').game.count, 0);
   const wide = (perks) => {
@@ -404,7 +414,8 @@ test('perks for powers', () => {
   assert.deepEqual(gifts(['queen'], 8), ['queen']);
   assert.deepEqual(gifts(['bigbombs'], 8), ['bomb']);
   assert.deepEqual([gifts(['queen', 'turns'], 4), gifts(['bigbombs', 'turns'], 4)], [['queen'], ['bomb']], 'before any word');
-  assert.equal(gifts(['delivery'], 40).length, 2);
+  const brought = gifts(['delivery'], 40);
+  assert.ok(brought.length === 2 && brought.every((power) => ['bomb', 'bolt', 'queen'].includes(power)), `${brought}`);
 });
 
 test('someone who keeps losing a level gets a queen when the hive fills up, calmer bees and less to do', () => {
@@ -432,7 +443,8 @@ test('someone who keeps losing a level gets a queen when the hive fills up, calm
       assert.deepEqual([now.asks, easier(stage, losses, true).goal], [stage.asks, stage.goal], 'its challenges, and the goal of a level that was won before, stay');
       before = now;
     }
-    assert.ok(toDo(before) < toDo(stage) * 0.72 && toDo(before) >= toDo(stage) * 0.5, `level ${n}: ${toDo(before)} of ${toDo(stage)}`);
+    const most = ['long', 'powers'].includes(stage.goal.type) ? 0.56 : 0.72; // more time does not make long words any likelier
+    assert.ok(toDo(before) < toDo(stage) * most && toDo(before) >= toDo(stage) * 0.5, `level ${n}: ${toDo(before)} of ${toDo(stage)}`);
     assert.ok(goalText(before.goal).length <= (before.goal.words ? 90 : 31), `level ${n}: ${goalText(before.goal)}`);
     assert.ok(Game.restore(ALL, JSON.parse(JSON.stringify(Game.create(ALL, { stage: before }).s))));
   }
@@ -1004,11 +1016,9 @@ test('every level is a mixture that goes together and can be done', () => {
       const text = challengeText(ask);
       assert.ok(ask.need >= 1 && text.length <= 32 && !/undefined|NaN/.test(text), `${what}: ${text}`);
       assert.ok(comes(ask.letter ?? ask.chunk ?? ''), `${what}: ${text}`);
-      if (ask.kind === 'length') assert.ok(ask.n > (goal.type === 'powers' ? LONG : min), `${what}: ${text}`);
-      if (ask.kind === 'power') { // some word makes it, but not every one that the goal needs
-        const size = { long: goal.size, powers: LONG }[goal.type] ?? min;
-        assert.ok(lettersFor(ask.power, game.rules) && lettersFor(ask.power, game.rules) !== size, `${what}: ${text}`);
-      }
+      const size = { long: goal.size, powers: fewestFor(game.rules) }[goal.type] ?? min; // every word that the goal needs has these
+      if (ask.kind === 'length') assert.ok(ask.n > size, `${what}: ${text}`);
+      if (ask.kind === 'power') assert.ok(lettersFor(ask.power, game.rules) && lettersFor(ask.power, game.rules) !== size, `${what}: ${text}`);
       if (ask.kind === 'score') assert.notEqual(goal.type, 'score', what);
       if (ask.kind === 'quick') assert.ok(min === 3 && !['turns', 'odd', 'even', 'backwards', 'must'].some((id) => perks.join().includes(id)), `${what}: ${text}`);
     }

@@ -3,7 +3,7 @@
 
 import { play } from './audio.js';
 import { POWER_NAMES, challengeText } from './challenges.js';
-import { LONG, lettersFor, powersWith } from './engine.js';
+import { fewestFor, lettersFor, powersWith } from './engine.js';
 import { clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { PERKS, describe, rulesFor } from './perks.js';
@@ -23,11 +23,13 @@ const anyPerk = () => example(Object.keys(PERKS)[Math.floor(Math.random() * Obje
 /** What each of the three stars of a level is for. */
 const conditions = ({ goal, asks }) => [goalText(goal), ...asks.map(challengeText)];
 const kindOf = (i) => (i ? 'ask' : 'goal');
-/** How to get the power letters that the goal asks for, or the one of a challenge if the player never made it. */
+/** How to get the power letter of a challenge if the player never made one, or else those that the goal asks for. */
 function howToGet({ goal, asks, perks }) {
-  if (goal.type === 'powers') return `${LONG}+ letter words make power letters.`;
+  const rules = rulesFor(perks);
   const { power } = asks.find((ask) => ask.power && !record.taught.includes(ask.power)) ?? {};
-  return power && `A ${lettersFor(power, rulesFor(perks))}-letter word makes a ${POWER_NAMES[power]}.`;
+  const from = power && lettersFor(power, rules);
+  if (power) return `${from === 8 ? 'An' : 'A'} ${from}-letter word makes a ${POWER_NAMES[power]}.`;
+  return goal.type === 'powers' && `${fewestFor(rules)}+ letter words make power letters.`;
 }
 const goalLine = (goal) => `${icon(goal.type, goal.words?.[0][0])}<span>${goalText(goal)}</span>`;
 

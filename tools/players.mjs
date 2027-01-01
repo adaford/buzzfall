@@ -105,6 +105,7 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
   const isAimedAt = (n) => (s.goal?.type === 'long' && n >= s.goal.size) || (s.goal?.type === 'powers' && n >= LONG);
 
   const seen = { fulls: 0, shuffles: 0 };
+  let late = 0; // seconds spent on uncovering letters since the last word
   let next = 2.2 + think * 0.6;
   let since = 0; // when the last word was made
   while (!s.over && s.time < most) {
@@ -118,8 +119,9 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
     const isShown = s.time - since > wait + 1 + think * 0.15; // and seen, and dragged
     if ((s.time < next && !isShown) || s.over) continue;
     if (s.dark) { next = s.time + s.dark + 0.3; continue; }
+    const byHint = s.time < next; // they have looked for so long that the bees point one out
     if (rules.mystery) {
-      for (const { tile } of game.tiles()) if (tile.hidden && random() < 0.5) { game.reveal(tile.id); next += 0.35; }
+      for (const { tile } of game.tiles()) if (tile.hidden && random() < 0.5) { game.reveal(tile.id); late += 0.35; }
     }
     places = new Map(game.tiles().map((place) => [place.tile.id, place]));
     const ready = new Set([...places.values()].filter(({ tile, row }) => game.isSettled(tile, row) && !tile.hidden).map(({ tile }) => tile.id));
@@ -129,7 +131,7 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
 
     let choice = null;
     let extra = 0;
-    if (s.time < next) {
+    if (byHint) {
       const path = game.hint(random);
       if (!path) { since = s.time; continue; }
       choice = { path };
@@ -162,7 +164,8 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
     const scarce = Math.min(2.5, Math.max(1, Math.sqrt(45 / words.length)));
     const luck = 0.45 + 1.1 * random() ** 1.2 + (random() < 0.08 ? 1.3 : 0);
     const pressed = game.count > game.cells * 0.75 ? 0.85 : 1;
-    next = s.time + Math.max(1.1, think * (scarce * narrow * slower * luck * pressed + extra)) + (result.boom ? 1.2 : 0);
+    next = s.time + late + Math.max(1.1, think * (scarce * narrow * slower * luck * pressed + extra)) + (result.boom ? 1.2 : 0);
+    late = 0;
   }
   return { ...seen, person, won: s.won, time: s.time, words: s.words, stars: game.stars, asks: s.asks, score: s.score };
 }
