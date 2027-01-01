@@ -20,7 +20,7 @@ import { PERKS, rulesFor } from './perks.js';
 /** Shorter words never make a power letter, whatever the level. */
 export const LONG = 5;
 /** Word length -> the power it gives to a letter nearby. Longest rule first. */
-export const POWERS = [
+const POWERS = [
   { from: 7, power: 'queen' },
   { from: 6, power: 'bolt' },
   { from: LONG, power: 'bomb' },

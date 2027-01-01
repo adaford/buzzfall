@@ -30,7 +30,7 @@ const FILE = new URL('../js/levels.js', import.meta.url);
 
 /** Made by hand: each shows something new. The challenges are without their amounts. */
 const FIRST = [
-  'words | | length 5, power bomb',
+  'words | | length 5, power bolt',
   'words | duos | chunk th, length 6',
   'spell bee honey rose garden flower clover | vowels | topic animal, vowels 4',
   'long 4+ | surge | power bolt, clear',
@@ -357,7 +357,7 @@ function candidates(n, { goal, perks }, topics) {
     ...CHUNKS.filter(comes).map((chunk) => `chunk ${chunk}`),
     'double', 'same', 'mirror', 'vowels 3', 'vowels 4', 'vowels 5',
     ...['e', 'a', 's'].filter(comes).flatMap((no) => [5, 6, 7].filter((length) => length > rules.min).map((length) => `without ${no} ${length}`)),
-    'points', 'clear', 'gold', ...powersWith(rules).map(({ power }) => `power ${power}`),
+    'points', 'clear', 'gold', ...powersWith(rules).filter(({ from }) => from !== size).map(({ power }) => `power ${power}`), // not one that comes by itself
     'quick 4 10', 'quick 5 12', 'quick 5 15', 'quick 6 15', 'quick 7 15', // a finger needs a second for each
     ...(type === 'score' ? [] : ['score']),
   ].filter((text) => {

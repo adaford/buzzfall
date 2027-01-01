@@ -994,6 +994,7 @@ test('every level is a mixture that goes together and can be done', () => {
     if (goal.type === 'spell') assert.ok(comes(goal.words.join('')) && new Set(goal.words).size === goal.words.length, what);
     if (goal.type === 'long') assert.ok(goal.size > min || n < 10, what);
     if (goal.type === 'powers') assert.ok(powers, what);
+    if (goal.type === 'wax') assert.ok(goal.cells.length <= new Set(goal.cells).size * 3, `${what}: a fourth layer would cover the letters`);
     if (goal.type === 'hold') assert.ok(!perks.includes('turns'), what);
 
     // Two challenges that differ, can be done here, and can be read at a glance.
@@ -1004,7 +1005,10 @@ test('every level is a mixture that goes together and can be done', () => {
       assert.ok(ask.need >= 1 && text.length <= 32 && !/undefined|NaN/.test(text), `${what}: ${text}`);
       assert.ok(comes(ask.letter ?? ask.chunk ?? ''), `${what}: ${text}`);
       if (ask.kind === 'length') assert.ok(ask.n > (goal.type === 'powers' ? LONG : min), `${what}: ${text}`);
-      if (ask.kind === 'power') assert.ok(lettersFor(ask.power, game.rules), `${what}: ${text}`);
+      if (ask.kind === 'power') { // some word makes it, but not every one that the goal needs
+        const size = { long: goal.size, powers: LONG }[goal.type] ?? min;
+        assert.ok(lettersFor(ask.power, game.rules) && lettersFor(ask.power, game.rules) !== size, `${what}: ${text}`);
+      }
       if (ask.kind === 'score') assert.notEqual(goal.type, 'score', what);
       if (ask.kind === 'quick') assert.ok(min === 3 && !['turns', 'odd', 'even', 'backwards', 'must'].some((id) => perks.join().includes(id)), `${what}: ${text}`);
     }

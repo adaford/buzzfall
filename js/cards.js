@@ -3,7 +3,7 @@
 
 import { play } from './audio.js';
 import { POWER_NAMES, challengeText } from './challenges.js';
-import { LONG, POWERS, lettersFor } from './engine.js';
+import { LONG, lettersFor, powersWith } from './engine.js';
 import { clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { PERKS, describe, rulesFor } from './perks.js';
@@ -11,9 +11,9 @@ import { $, BIG_STAR, number, task, tilePicture } from './pictures.js';
 import { knowsStars, progress, record } from './store.js';
 
 const POWER_TEXT = {
-  bomb: ['5 letters', 'Bomb: pops the letters around it'],
-  bolt: ['6 letters', 'Lightning: clears three lines'],
-  queen: ['7 or more', 'Queen: any letter you like, and clears the hive'],
+  bomb: 'Bomb: pops the letters around it',
+  bolt: 'Lightning: clears three lines',
+  queen: 'Queen: any letter you like, and clears the hive',
 };
 const REEL = 9; // badges that roll past before the right one
 
@@ -188,10 +188,12 @@ export function over({ s }, { best, isBest, hiding }) {
 
 // -------------------------------------------------- instructions and book
 
-export function help() {
-  $('help-powers').innerHTML = [...POWERS].reverse().map(({ power }) => {
-    const [when, what] = POWER_TEXT[power];
-    return `<li><span>${when}</span><img alt="" src="${tilePicture('s', power, power)}"><p>${what}</p></li>`;
+/** `rules` are those of the level being played: with Power Surge it takes fewer letters. */
+export function help(rules = rulesFor()) {
+  const made = powersWith(rules.powers ? rules : rulesFor()).reverse();
+  $('help-powers').innerHTML = made.map(({ from, power }) => {
+    const when = `${from} ${power === 'queen' ? 'or more' : 'letters'}`;
+    return `<li><span>${when}</span><img alt="" src="${tilePicture('s', power, power)}"><p>${POWER_TEXT[power]}</p></li>`;
   }).join('');
 }
 

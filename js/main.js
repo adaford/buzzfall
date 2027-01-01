@@ -101,7 +101,7 @@ async function start() {
 function paint() {
   forgetPictures();
   hud.paintLegend();
-  if (card === 'help') cards.help();
+  if (card === 'help') cards.help(game?.rules);
   renderer.repaint();
   layout();
 }
@@ -209,7 +209,7 @@ function open(name) {
 /** Instructions or the perk book, over whatever is open. */
 function lookUp(name) {
   under = card;
-  cards[name]();
+  cards[name](game?.rules);
   open(name);
 }
 
