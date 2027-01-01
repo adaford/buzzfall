@@ -275,7 +275,7 @@ export class Renderer {
     if (praise && !play.boom) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
   }
 
-  /** The reward for a challenge, and what it earns on top of the word. */
+  /** The reward for a challenge, and what it earns on top of the word. A Queen may have left nothing for it. */
   #boom(x, y, points) {
     for (const [color, to, life, width] of [['#fff', 5, 0.5, 0.9], ['#ffd34d', 8, 0.75, 0.7], ['#ff7a3c', 7, 0.9, 0.5], ['#c86bf5', 10, 1, 0.3]]) {
       this.ring(x, y, color, to, { life, width });
@@ -287,7 +287,7 @@ export class Renderer {
     const look = { color: '#ffe169', edge: '#7a1f9c', life: 1.25, rise: 20 };
     const top = this.top + this.cell * 3.4;
     this.float('BOOM!', this.width / 2, top, { ...look, size: 78 });
-    this.float(`+${points.toLocaleString('en-US')}`, this.width / 2, top + 58, { ...look, size: 34, color: '#fff', delay: 0.12 });
+    if (points) this.float(`+${points.toLocaleString('en-US')}`, this.width / 2, top + 58, { ...look, size: 34, color: '#fff', delay: 0.12 });
   }
 
   #blast({ power, col, row }, x, y) {

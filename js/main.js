@@ -616,10 +616,10 @@ function letGo() {
       : [renderer.spot(result.spots.at(-1))];
   }
   const { power } = result;
-  if (power && !record.taught.includes(power)) {
+  if (power && !result.boom && !record.taught.includes(power)) { // with a boom there is too much to see: next time
     remember({ taught: [...record.taught, power] });
     const [name, use] = FIRST[power];
-    if (!result.boom) renderer.announce(`${lettersFor(power, game.rules)} letters: ${name}`, use, { size: 34, life: 2.6, delay: 0.5 });
+    renderer.announce(`${lettersFor(power, game.rules)} letters: ${name}`, use, { size: 34, life: 2.6, delay: 0.5 });
   }
   hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.3 : 0.05, result.asks);
   if (result.boom) challengeDone();

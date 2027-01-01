@@ -28,8 +28,8 @@ babies 7, topic food 5, points 600 2 | leak | 1.05
 words 24, length 6 4, topic animal 6 | four jokers | 1.25
 words 29, has b 4, length 7 | turns | 5.80
 score 10000, power bolt 4, clear 40 | fast delivery | 1.10
-words 29, gold 6, points 400 3 | rows storm | 0.66
-score 16500, twice e 6, chunk sh 3 | five hints | 0.60
+words 29, gold 6, points 500 3 | rows storm | 0.60
+score 17000, twice e 6, chunk sh 3 | five hints | 0.54
 words 24, ends d 6, same 6 | upside friendly | 1.25
 spell honey sunny daisy nectar, chunk ing 6, without e 6 5 | dry ings | 1.00
 long 15 5+, ends y 5, score 17000 | goo delivery | 0.59
@@ -40,7 +40,7 @@ score 6750, same 5, mirror 4 | queen rows | 1.21
 long 12 5+, power honey 6, points 800 3 | jokers windy:r | 0.80
 hold 170, score 9000, chunk ing 2 | duos dry | 1.00
 babies 4, twice o 3, length 6 5 | freeze | 0.89
-wax block 3, clear 25, power queen 2 | ings sunset | 1.05 | 295
+wax block 2, power queen, clear 30 | ings sunset | 1.00 | 250
 long 19 5+, ends p 5, points 800 3 | plural | 0.77
 score 15000, without a 6 3, topic animal 6 | storm four | 0.57
 spell summer lemon fern berry plum turtle seed maple sugar branch, length 6 2, chunk er 5 | bigbombs mystery | 0.91
@@ -152,9 +152,9 @@ babies 4, double 6, ends y 6 | doubleblast odd ice | 1.05
 wax block 3, chunk ed 5, clear 35 | freeze shuffle tricky | 0.69
 powers 32, topic number 2, length 7 3 | leak backwards ticking | 0.80
 hold 230, vowels 4, score 17500 | bigbombs hints narrow | 0.69
-powers 44, chunk ed 4, clear 25 | slow flicker ice low | 0.60
+powers 44, chunk ed 5, clear 25 | slow flicker ice low | 0.60
 words 53, score 21500, without e 6 5 | storm rocks short | 0.42
-long 10 6+, points 400 4, length 8 | tidy nopower sunset | 0.90 | 285
+long 11 6+, points 400 4, length 8 | tidy nopower sunset | 0.88 | 285
 words 60, chunk ing 2, ends h 6 | leak rows missing:a | 0.70
 score 9250, power bolt 2, clear 25 | streak backwards messy vowels | 1.12
 powers 56, length 7, has j 2 | plural duos mystery | 0.76

@@ -242,6 +242,15 @@ test('Row by Row: one letter for every column at a time', () => {
   assert.deepEqual(game.s.columns.map((column) => column.length), Array(COLS).fill(3));
 });
 
+test('Row by Row: a row that comes in a hurry does not bring a second one along', () => {
+  const columns = Array.from({ length: COLS }, (_, col) => ['cat'[col] ?? 'x', 'x', ...(col < 4 ? ['x'] : [])]);
+  const game = level(['rows'], { columns, pace: 0.8, tuning: LIVELY });
+  const rows = [];
+  for (let t = 0; t < 10; t += 1 / 60) if (run(game, 1 / 60).some(({ type }) => type === 'bee')) rows.push(t);
+  assert.ok(rows[0] < 3, `the first one after ${rows[0]} s`);
+  assert.ok(Math.abs(rows[1] - rows[0] - COLS * 0.8) < 0.1, `the next one ${rows[1] - rows[0]} s later`);
+});
+
 test('Windy and Butterfingers: where letters land', () => {
   const heights = (perks) => {
     const game = level(perks, { columns: [], pace: 0.4 });

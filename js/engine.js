@@ -1160,7 +1160,8 @@ export class Game {
       if (s.spawnIn <= 0 && gap < Infinity && hasRoom()) {
         const bees = Math.min(together, this.cells + spare - coming());
         for (let i = 0; i < bees; i++) this.#sendBee(isLow, together > 1);
-        s.spawnIn += gap * bees;
+        // One row in a hurry is mostly enough. With too few letters still, the next is too.
+        s.spawnIn += (together > 1 ? this.pace : gap) * bees;
       }
       s.spawnIn = Math.max(0, s.spawnIn);
     }
