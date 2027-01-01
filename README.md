@@ -14,14 +14,14 @@ Safari's.
 
 ## How it plays
 
-Drag through touching letters and let go. Words need three letters or more, and
-each letter must touch one you already have, not always the last. Drag back a
-letter to undo it. A wrong word costs nothing. When the hive is full you have a
-few seconds to make a word, or it is over.
+Drag from letter to letter and let go. Words need three letters or more, and each
+letter must touch the one before it. Drag back to undo. A wrong word costs
+nothing. When the hive is full you have a few seconds to make a word, or it is
+over.
 
 **Levels.** Each has a goal: make so many words, score points, collect the
 letters of some words, clear the honey, bring down the baby bees. It also mixes
-up to four of 64 **perks**. Green ones help (bombs, lightning, wild cards), red
+up to four of 63 **perks**. Green ones help (bombs, lightning, wild cards), red
 ones hurt (hardly any vowels, five letters or more, sticky goo) and purple ones
 are just strange (upside down, backwards, lights out). A level takes two to five
 minutes, and they get harder as you go.

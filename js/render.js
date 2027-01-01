@@ -3,7 +3,6 @@
 
 import { RIPPLE } from './engine.js';
 import { COLS, ROWS, dropHeight, lines } from './hex.js';
-import { joins } from './drag.js';
 import { SpriteSheet, STYLES, GLOW, FONT, hexPath, paintComb, paintWings } from './sprites.js';
 import { WORLDS } from './worlds.js';
 
@@ -161,8 +160,9 @@ export class Renderer {
   }
 
   /**
-   * The settled tile nearest a point, if within `reach` cells of its middle.
-   * Goes by where tiles are drawn, so you always get the one you touched.
+   * The settled tile nearest a point, if within `reach` cells of its middle, and
+   * how far that is. Goes by where tiles are drawn, so you always get the one you
+   * touched.
    */
   tileNear(game, x, y, reach) {
     let best = null;
@@ -175,7 +175,7 @@ export class Renderer {
         const distance = Math.hypot(dx, this.cellY(col, tile.y) - y);
         if (distance < nearest) {
           nearest = distance;
-          best = { tile, col, row };
+          best = { tile, col, row, distance: distance / this.cell };
         }
       });
     });
@@ -594,18 +594,16 @@ export class Renderer {
       if (special) this.#stamp(this.sprites.ring(ui.ok ? '#8fe04a' : '#ffffff'), x, y, size);
     }
     // Short links between letters show the path without covering them.
-    const links = joins(game, ui.path);
     ctx.lineCap = 'round';
     for (const [width, stroke] of [[0.2, ui.met ? '#6326b8' : ui.ok ? '#3a861a' : '#b86200'], [0.12, color]]) {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = this.cell * width;
       ctx.beginPath();
-      for (const [i, from] of links.entries()) {
-        const a = raised[picked.get(from)];
-        const b = raised[i + 1];
+      raised.slice(1).forEach((b, i) => {
+        const a = raised[i];
         ctx.moveTo(lerp(a.x, b.x, 0.41), lerp(a.y, b.y, 0.41));
         ctx.lineTo(lerp(a.x, b.x, 0.59), lerp(a.y, b.y, 0.59));
-      }
+      });
       ctx.stroke();
     }
   }

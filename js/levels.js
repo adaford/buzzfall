@@ -21,9 +21,9 @@ const LEVELS = `
 words 26, length 5 5, power honey 6 |  | 1.30
 words 26, chunk th, length 6 2 | duos | 1.25
 spell bee honey rose hive, topic animal 2, vowels 4 | vowels | 1.30
-long 20 4+, power bomb 6, clear 30 | surge | 1.00
+long 20 4+, power bolt 3, clear 25 | surge | 1.00
 words 26, ends t 5, length 6 2 | ice slow | 1.00
-wax block 2, starts s 4, points 400 4 | bigbombs | 1.20
+wax block 2, starts s 6, points 800 2 | bigbombs | 1.20
 babies 7, topic food 4, double 6 | leak | 1.05
 words 24, length 6 4, topic animal 6 | four jokers | 1.25
 words 29, has b 4, length 7 | turns | 5.80
@@ -90,7 +90,7 @@ powers 38, twice o 5, clear 30 | duos carousel strict | 1.02
 long 10 6+, length 7 2, power bomb 6 | queen fast rocks | 0.70
 words 49, score 14000, points 1200 2 | bigbombs moon short | 0.81
 score 13500, topic vehicle 5, clear 35 | friendly messy rising | 0.79
-hold 210, twice l 3, chunk ing 3 | doubleblast windy:l single | 0.80
+hold 210, score 13000, power bolt 4 | doubleblast windy:l crowded | 0.83
 words 39, points 800, ends k 4 | vowelblast odd | 0.91
 babies 8, topic color, length 7 2 | freeze backwards shuffle short | 0.87
 spell salad peach popcorn honeycomb raspberry, points 800 2, clear 20 | tidy waves low | 0.86
@@ -117,7 +117,7 @@ words 37, power bolt 4, starts e 6 | plural even short | 1.06
 wax arch 2, twice o 3, topic color 5 | freeze flood:n nopower | 0.59
 babies 9, starts p 6, clear 35 | ings thief upside narrow | 0.76
 powers 48, power bomb 6, points 1200 2 | hints different fickle noends | 0.68
-words 53, ends m 6, chunk ch 5 | second single | 0.67
+wax block 3, chunk ee 6, clear 30 | second dry | 0.73
 long 22 5+, starts m 6, topic vehicle 6 | duos flicker | 0.60
 words 43, twice o 6, length 8 2 | jokers must:t rising | 1.13
 babies 10, gold 5, chunk er 6 | hints thief four | 0.56
@@ -129,7 +129,7 @@ words 58, topic number 4, has z 3 | vowelblast thief snowball | 1.10
 babies 7, ends m, chunk th 3 | ings moon four | 0.64
 score 18000, has w 5, length 7 3 | delivery flood:n narrow | 0.58
 wax bowl 3, ends d 6, topic plant 6 | surge doubleblast windy:r noends | 0.45
-hold 230, length 8 2, score 21000 | friendly waves single | 0.83
+hold 230, power bolt 5, score 15500 | friendly waves short | 0.91
 spell stinger buttercup campfire biscuit honeydew spider, vowels 4, has x 3 | second shuffle crowded | 0.64
 long 13 6+, power bomb 4, score 16500 | leak fickle carousel strict | 0.45
 score 16000, topic family 5, chunk tr 5 | queen thief rocks | 0.57
@@ -138,7 +138,7 @@ babies 10, has v 5, vowels 4 2 | hints slow windy:r | 0.50
 score 10000, starts g 2, power queen 2 | patient must:i tumbled | 1.10
 words 53, clear 30, chunk ck 3 | streak flicker | 0.58
 powers 53, topic family 6, twice t 6 | bigbombs carousel missing:a strict | 0.64
-long 14 6+, clear 35, gold 5 | duos vowelblast backwards single | 0.53
+long 11 6+, score 15500, chunk ou 4 | duos vowelblast backwards | 0.54
 babies 6, has g 5, points 800 3 | second shuffle goo | 0.66
 wax block 3, gold 6, topic color 6 | patient noends | 0.52
 powers 44, starts w 6, clear 35 | queen streak low missing:r | 0.50

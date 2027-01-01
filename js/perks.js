@@ -21,7 +21,6 @@ export const RULES = {
   noEnd: '', // a letter no word may end in
   newLength: false, // no word as long as the one before
   allDifferent: false, // no letter twice in a word
-  inLine: false, // each letter must touch the one before, not just any
   backwards: false,
 
   // How the bees work.
@@ -107,7 +106,6 @@ export const PERKS = {
   missing: { name: 'No {L}', kind: 'bad', text: 'The letter {L} never comes.', groups: ['mix'], letters: 'easrt', rules: (letter) => ({ missing: letter }) },
   four: { name: 'Fours and Up', kind: 'bad', text: 'Words need 4 letters or more.', groups: ['length'], rules: { min: 4 } },
   five: { name: 'High Five', kind: 'bad', text: 'Words need 5 letters or more.', groups: ['length'], rules: { min: 5 } },
-  single: { name: 'Single File', kind: 'bad', text: 'Each letter must touch the one before.', groups: ['path'], rules: { inLine: true } },
   noends: { name: 'No S Endings', kind: 'bad', text: 'Words can’t end in S.', groups: ['ends'], rules: { noEnd: 's' } },
   nopower: { name: 'Power Cut', kind: 'bad', text: 'Long words make no power letters.', groups: ['powers'], rules: { powers: false } },
   low: { name: 'Low Ceiling', kind: 'bad', text: 'The hive is two rows shorter.', groups: ['size'], rules: { rows: 6 } },

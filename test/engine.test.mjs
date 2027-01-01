@@ -123,6 +123,17 @@ test('nothing changes for a word that is short, unknown, broken or repeats a til
   assert.ok(topT);
 });
 
+test('each letter has to touch the one before it, not just any of the word', () => {
+  // The s touches the c, but not the t.
+  const game = board([[], ['s'], ['c'], ['a', 't']]);
+  const path = ids(game, [[2, 0], [3, 0], [3, 1], [1, 0]]);
+  assert.equal(touching({ col: 1, row: 0 }, { col: 2, row: 0 }), true);
+  assert.equal(touching({ col: 1, row: 0 }, { col: 3, row: 1 }), false);
+  assert.deepEqual([game.preview(path).ok, game.preview(path).text], [false, 'cats']);
+  assert.ok(!game.words().some(({ word }) => word === 'cats'), 'nor is it ever suggested');
+  assert.ok(game.submit(path.slice(0, 3)).ok, 'cat is fine');
+});
+
 const along = (n) => Array.from({ length: n }, (_, col) => [col, 0]);
 
 test('a longer word goes, all of it, and a letter beside it gets the power', () => {

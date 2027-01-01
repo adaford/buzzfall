@@ -563,7 +563,7 @@ function dropPath() {
 /** The finger is at (x, y): add, undo or ignore the letter there. */
 function touchAt(x, y) {
   const hit = renderer.tileNear(game, x, y, drag.path.length ? 0.43 : 0.62);
-  const change = hit && drag.touch(hit.tile.id);
+  const change = hit && drag.touch(hit.tile.id, hit.distance < 0.28);
   if (change) changed(change);
 }
 

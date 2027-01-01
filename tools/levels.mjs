@@ -47,7 +47,7 @@ const FIRST = [
 /** The other perks turn up in this order, one every one or two levels. */
 const LATER = `rocks twins queen windy freeze sunset plural mystery tidy flood streak shuffle doubleblast
   patient fickle must second crowded waves tumbled nopower noends vowelblast missing low messy norepeat ticking odd
-  thief moon snowball narrow carousel tricky even different flicker strict short rising single backwards`.split(/\s+/);
+  thief moon snowball narrow carousel tricky even different flicker strict short rising backwards`.split(/\s+/);
 const firstLevelOf = (i) => 16 + Math.round(i * 1.4);
 
 /** To collect. Later levels have the longer ones. */
@@ -63,7 +63,7 @@ const WORDS = `bees hive wing buzz tree leaf seed rose lily iris moss fern plum 
 const suits = (word, n) => word.length >= (n < 40 ? 4 : n < 80 ? 5 : 6) && word.length <= (n < 30 ? 6 : n < 60 ? 8 : 9);
 
 /** Perks that say which words count: more than one or two is no fun. */
-const STRICT_ABOUT_WORDS = ['four', 'five', 'odd', 'even', 'must', 'noends', 'norepeat', 'different', 'backwards', 'single'];
+const STRICT_ABOUT_WORDS = ['four', 'five', 'odd', 'even', 'must', 'noends', 'norepeat', 'different', 'backwards'];
 
 const between = (n, points) => {
   const i = points.findIndex(([at]) => n <= at);

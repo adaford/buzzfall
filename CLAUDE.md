@@ -10,6 +10,8 @@ so a push to `main` is a release.
   "aa" that only work in Scrabble must not count.
 - iPhone first. Check changes at phone size, with touch.
 - Letters fall, you drag and let go to spell, and a full hive ends the game.
+- The next letter must touch the current one. Touching another letter of the word is
+  not enough.
 - Letters rush in when fewer than about 21 are left, and only up to that many. The
   owner has tried 24 (a bit too many) and 12 (far too few), so move this in small steps.
 - A longer word goes, all of it, and a letter near it becomes the special one. No

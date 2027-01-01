@@ -76,7 +76,6 @@ const ICONS = {
   missing: (letter) => no(text(letter, 12, 12, 22)),
   four: text('4+', 12, 12, 18),
   five: text('5+', 12, 12, 18),
-  single: move('rotate(-40 12 12) translate(-2.4 -2.4) scale(1.2)', line('M9.4 8H6.2a4 4 0 0 0 0 8h3.2M14.6 8h3.2a4 4 0 0 1 0 8h-3.2M8.6 12h6.8', 2.7)),
   noends: soft(line('M1.6 18.4h1.6M7 18.4h1.6', 3.2), 0.7) + no(text('S', 17, 11.6, 19), 'M11.4 20 22.6 3.6'),
   nopower: no(shape(BOLT)),
   low: line('M12 .8v4M8.4 2.6 12 6l3.6-3.4', 2.6) + line('M2.8 10.8h18.4', 3.6) + soft([4.2, 12, 19.8].map((x) => hex(x, 18, 3.2)).join(''), 0.7),

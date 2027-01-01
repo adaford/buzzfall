@@ -6,7 +6,7 @@ import { challengeText, doesFor, kinds, parseChallenge, pickChallenge } from '..
 import { Game, TUNING } from '../js/engine.js';
 import { VALUES } from '../js/letters.js';
 import { GOALS, clock, goalText } from '../js/goals.js';
-import { COLS, ROWS, touching } from '../js/hex.js';
+import { COLS, ROWS } from '../js/hex.js';
 import { LEVEL_COUNT, easier, isHard, levelAt, parseLevel } from '../js/levels.js';
 import { Lexicon } from '../js/lexicon.js';
 import { PERKS, RULES, describe, goTogether, rulesFor } from '../js/perks.js';
@@ -180,19 +180,6 @@ test('a wild tile makes the word that the goal or the challenge needs', () => {
   const done = level([], { asks: ['ends t'], goal: { type: 'spell', words: ['bun'] }, columns: row('ca*') });
   done.s.asks[0].done = true;
   assert.notEqual(done.preview(ids(done, flat(3))).text, 'cat', 'a challenge that is done has no say');
-});
-
-test('Single File: each letter has to touch the one before', () => {
-  // The s touches the c but not the t.
-  const columns = [[], ['s'], ['c'], ['a', 't']];
-  const path = (game) => ids(game, [[2, 0], [3, 0], [3, 1], [1, 0]]);
-  const free = level([], { columns });
-  assert.equal(touching({ col: 3, row: 1 }, { col: 1, row: 0 }), false);
-  assert.equal(free.preview(path(free)).text, 'cats');
-  assert.ok(free.preview(path(free)).ok);
-  const strict = level(['single'], { columns });
-  assert.equal(strict.preview(path(strict)).ok, false);
-  assert.ok(strict.preview(path(strict).slice(0, 3)).ok, 'cat still works');
 });
 
 test('Backwards: the last letter first', () => {
@@ -1021,8 +1008,8 @@ test('any mixture of perks and goals can be played without breaking', () => {
     { type: 'powers', need: 6 }, { type: 'wax', cells: ['10', '21', '32', '51'] }, { type: 'babies', need: 3 }, { type: 'hold', need: 90 },
   ];
   const tests = ['ends t 2', 'length 5 3', 'topic animal 2', 'gold 3', 'quick 3 15', 'score 900', 'clear 12', 'power honey 2', 'points 200', 'double 2', 'without e 4 2'];
-  for (let round = 0; round < 64; round++) {
-    const perks = [Object.keys(PERKS)[round]];
+  for (const [round, first] of Object.keys(PERKS).entries()) {
+    const perks = [first];
     for (let i = 0; i < 9 && perks.length < 4; i++) {
       const other = one(Object.keys(PERKS));
       if (perks.every((perk) => goTogether(perk, other))) perks.push(other);

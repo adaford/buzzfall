@@ -498,10 +498,9 @@ export class Game {
     return path.map((id) => this.find(id).tile).map((tile) => (isWild(tile) ? null : tile.ch));
   }
 
+  /** Each letter must touch the one before it, and none can be used twice. */
   #isConnected(path, spots) {
-    if (new Set(path).size !== path.length) return false;
-    return spots.every((spot, i) => i === 0
-      || spots.slice(this.rules.inLine ? i - 1 : 0, i).some((earlier) => touching(earlier, spot)));
+    return new Set(path).size === path.length && spots.every((spot, i) => i === 0 || touching(spots[i - 1], spot));
   }
 
   /**
