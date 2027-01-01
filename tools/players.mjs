@@ -42,9 +42,10 @@ export const chanceToSee = (words, person) => 1 - words.reduce((miss, word) => (
 /**
  * One game. Returns how it went. `at(game, result)` is called after every word,
  * and `sees(words)` with all that there is to find when they look for the next.
+ * With `chase` at 0 they never look for a challenge.
  */
-export function play(stage, person, seed, { most = 600, at, sees } = {}) {
-  const { think, spells, spots, keen, chase, aim } = PEOPLE[person];
+export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE[person].chase } = {}) {
+  const { think, spells, spots, keen, aim } = PEOPLE[person];
   let state = (seed * 7919 + 13) >>> 0;
   const random = () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -158,7 +159,7 @@ export function play(stage, person, seed, { most = 600, at, sees } = {}) {
     const pressed = game.count > game.cells * 0.75 ? 0.85 : 1;
     next = s.time + Math.max(1.1, think * (scarce * narrow * slower * luck * pressed + extra)) + (result.boom ? 1.2 : 0);
   }
-  return { ...seen, won: s.won, time: s.time, words: s.words, stars: game.stars, asks: s.asks, score: s.score };
+  return { ...seen, person, won: s.won, time: s.time, words: s.words, stars: game.stars, asks: s.asks, score: s.score };
 }
 
 /** A game that nobody touches. Returns whether it was won all the same. */

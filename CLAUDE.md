@@ -53,10 +53,11 @@ so a push to `main` is a release.
   `js/main.js` turns into pictures and sound.
 - A new perk needs an entry in `js/perks.js`, an icon in `js/icons.js` and, if it
   acts by itself, one in `js/happenings.js`.
-- After a change to the rules, run `node tools/levels.mjs`. It has simulated people
-  play every level to set how much is asked and how fast the bees are. At its top
-  stands how long a level should take, how many should win it, and how many should
-  manage each challenge.
+- After a change to the rules, run `node tools/levels.mjs check`. Simulated people
+  play every level, and it says which ones are off. `node tools/levels.mjs write 21 22`
+  makes those again: how much is asked, how fast the bees are, and the challenges. At
+  its top stands how long a level should take, how many should win it, and how many
+  should manage each challenge.
 - New files that the game loads must be added to `FILES` in `sw.js`.
 - The offline copy updates in the background, so an installed game can show the
   old version the first time it is opened after a push.

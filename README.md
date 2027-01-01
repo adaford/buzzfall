@@ -1,7 +1,7 @@
 # Buzzfall
 
-A word game for your phone. Bees drop letters into the hive. Drag across
-touching letters to spell words before it fills up. There is a map of 150
+A word game for your phone. Bees drop letters into the hive. Drag from
+letter to letter to spell words before it fills up. There is a map of 150
 levels, each with its own goal and its own odd rules.
 
 **[Play Buzzfall](https://adaford.github.io/buzzfall/)**
@@ -85,9 +85,10 @@ goal and the two challenges, the perks, and the seconds between bees. Edit a lin
 by hand, or let the tool make them all again after a change to the rules:
 
 ```
-node tools/levels.mjs           # make all 150 (takes about 20 minutes)
-node tools/levels.mjs 21 22     # show what it would make of these
-node tools/levels.mjs check     # have simulated players try each one
+node tools/levels.mjs check         # have simulated players try each one, and say what is off
+node tools/levels.mjs 21 22         # show what it would make of these
+node tools/levels.mjs write 21 22   # make only these again
+node tools/levels.mjs               # make all 150 (takes about 30 minutes)
 ```
 
 ## Credits

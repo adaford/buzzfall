@@ -674,6 +674,10 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   #side.few .badge { width: 20px; height: 20px; }
   .compact #bubble { height: 39px; }
 }
+@media (max-height: 590px), (max-width: 340px) {
+  #help .card { font-size: 15.5px; line-height: 1.2; }
+  #help-powers li { font-size: 15px; grid-template-columns: 70px 46px 1fr; }
+}
 @media (max-height: 540px), (max-width: 340px) {
   .screen { padding: calc(var(--top) + 26px) 12px calc(var(--bottom) + 16px); }
   .ribbon { font-size: 22px; height: 44px; top: -17px; }
@@ -683,8 +687,6 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   .perks li { grid-template-columns: 42px 1fr; min-height: 47px; gap: 8px; }
   .reel, .reel svg { width: 42px; height: 42px; }
   .perks b { font-size: 16px; } .perks p { font-size: 14px; }
-  #help .card { font-size: 15.5px; line-height: 1.2; }
-  #help-powers li { font-size: 15px; grid-template-columns: 70px 46px 1fr; }
   #home .round { width: 50px; height: 50px; }
   #install { display: none; }
 }
