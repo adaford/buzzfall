@@ -48,10 +48,10 @@ export const TUNING = {
   restless: 330,
   // Below this many letters, or with no word left to find, the bees hurry, so
   // nobody has to wait or hunt in vain. They stop as soon as there are as many.
-  lowTiles: 12,
+  lowTiles: 21,
   hurry: 0.38,
   // Nearly empty, usually after a queen: a whole swarm brings the next ones.
-  bareTiles: 7,
+  bareTiles: 12,
   swarm: 0.14,
   // Bees sent beyond the last free cell. The shortest word, "quit" with its Qu
   // tile, frees two cells, so any word made in time stops the countdown. With

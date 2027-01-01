@@ -10,7 +10,8 @@ so a push to `main` is a release.
   "aa" that only work in Scrabble must not count.
 - iPhone first. Check changes at phone size, with touch.
 - Letters fall, you drag and let go to spell, and a full hive ends the game.
-- Letters rush in only when the hive is nearly empty (about 12 left), and only a few.
+- Letters rush in when fewer than about 21 are left, and only up to that many. The
+  owner has tried 24 (a bit too many) and 12 (far too few), so move this in small steps.
 - A longer word goes, all of it, and a letter near it becomes the special one. No
   letter of the word may stay behind.
 - A map of levels like Candy Crush. Each level has a goal and a random mixture of
