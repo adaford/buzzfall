@@ -13,30 +13,31 @@
 // hard as it should be.
 
 import { parseChallenge } from './challenges.js';
+import { smaller } from './goals.js';
 import { COLS, apart } from './hex.js';
 import { rulesFor } from './perks.js';
 
 const LEVELS = `
-words 21, length 5 4, power honey 5 |  | 1.60
-words 22, chunk th, length 6 2 | duos | 1.50
-spell bee honey rose, topic animal 2, vowels 4 | vowels | 1.40
-long 16 4+, power bomb 6, clear 25 | surge | 1.30
-words 21, ends t 5, length 6 2 | ice slow | 1.20
-wax floor 3, starts s 3, points 400 4 | bigbombs | 1.25
-babies 5, topic food 4, double 6 | leak | 1.08
-words 20, length 6 4, topic animal 6 | four jokers | 1.21
-words 26, has b 4, length 7 | turns | 5.78
-score 8500, power bolt 4, clear 35 | fast delivery | 1.07
+words 26, length 5 5, power honey 6 |  | 1.30
+words 26, chunk th, length 6 2 | duos | 1.25
+spell bee honey rose hive, topic animal 2, vowels 4 | vowels | 1.30
+long 20 4+, power bomb 6, clear 30 | surge | 1.00
+words 26, ends t 5, length 6 2 | ice slow | 1.00
+wax block 2, starts s 4, points 400 4 | bigbombs | 1.20
+babies 7, topic food 4, double 6 | leak | 1.05
+words 24, length 6 4, topic animal 6 | four jokers | 1.25
+words 29, has b 4, length 7 | turns | 5.80
+score 10000, power bolt 4, clear 35 | fast delivery | 1.10
 words 31, ends d 6, same 6 | upside friendly | 1.00
 spell honey sunny daisy nectar meadow, chunk ing 6, without e 5 6 | dry ings | 0.82
 words 34, gold 6, clear 15 | rows storm | 0.78
 score 16500, twice e 5, length 7 | five hints | 0.74
 long 18 5+, topic food 6, score 20000 | goo delivery | 0.59
 babies 4, without s 6 2, gold 6 | rocks | 0.78
-spell song beetle leaf lemon candy wings, points 500 4, score 14750 | twins | 0.79
-powers 29, vowels 3 5, length 8 | slow upside | 0.71
+spell song beetle leaf lemon candy wings, points 500 3, score 13500 | twins | 0.95
+powers 27, vowels 3 5, length 8 | slow upside | 0.75
 score 10250, ends g 4, clear 30 | queen rows | 1.01
-long 20 5+, starts g 6, length 7 5 | jokers windy:r | 0.60
+long 19 5+, starts g 5, length 7 5 | jokers windy:r | 0.67
 spell branch candy tree, has h 4, mirror | duos dry | 1.60
 babies 5, twice o 5, topic color 6 | freeze | 0.66
 wax walls 3, gold 6, starts w 5 | ings sunset | 0.70 | 185
@@ -190,11 +191,11 @@ function parseGoal(text, perks) {
   if (type === 'spell') return { type, words: text.split(' ').slice(1) };
   if (type === 'wax') { // a pattern, and how many layers
     const { closed, rows } = rulesFor(perks);
-    const cells = [];
+    const layer = [];
     for (let col = closed; col < COLS - closed; col++) {
-      for (let row = 0; row < rows; row++) if (WAX[first](col, row)) cells.push(...Array(Number(second ?? 1)).fill(`${col}${row}`));
+      for (let row = 0; row < rows; row++) if (WAX[first](col, row)) layer.push(`${col}${row}`);
     }
-    return { type, cells };
+    return { type, cells: Array(Number(second ?? 1)).fill(layer).flat() };
   }
   return { type, need: Number(first), ...(type === 'long' && { size: parseInt(second, 10) }) };
 }
@@ -218,14 +219,18 @@ export function levelAt(n) {
 }
 
 /**
- * The same level for someone who has lost it this many times running. It gets a
- * little calmer each time, so that nobody is stuck for ever.
+ * The same level for someone who has lost it this many times running, so that
+ * nobody is stuck for ever. After two a queen comes and the bees are calmer, and
+ * they get calmer every time. After three there is also less to do, but not for
+ * those who have won it before: they are after its stars, and need the time.
  */
-export function easier(stage, losses) {
+export function easier(stage, losses, won = false) {
   if (losses < 2) return stage;
-  const calmer = Math.min(2, 1.12 ** (losses - 2));
+  const calmer = Math.min(2, 1.25 ** (losses - 1));
+  const share = Math.max(0.6, 0.85 ** (losses - 2));
   return {
     ...stage,
+    goal: won || share === 1 ? stage.goal : smaller(stage.goal, share),
     help: ['queen'], // she comes when the hive fills up
     pace: stage.pace * calmer,
     ...(stage.perWord && { perWord: stage.perWord / calmer }),

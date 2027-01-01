@@ -410,7 +410,7 @@ test('perks for powers', () => {
   assert.equal(gifts(['delivery'], 40).length, 2);
 });
 
-test('someone who keeps losing a level gets a queen when the hive fills up, and calmer bees', () => {
+test('someone who keeps losing a level gets a queen when the hive fills up, calmer bees and less to do', () => {
   for (const perks of [[], ['turns']]) {
     const columns = Array.from({ length: COLS }, () => ['c', 'a', 't', 's', 'x']);
     const game = level(perks, { columns, help: ['queen'], tuning: { ...QUIET, swarm: 0.1 } });
@@ -423,13 +423,19 @@ test('someone who keeps losing a level gets a queen when the hive fills up, and 
   for (let n = 1; n <= LEVEL_COUNT; n++) {
     const stage = levelAt(n);
     assert.deepEqual([easier(stage, 0), easier(stage, 1)], [stage, stage]);
+    const toDo = ({ goal }) => (goal.cells ?? goal.words)?.length ?? goal.need;
     let before = stage;
     for (let losses = 2; losses < 12; losses++) {
       const now = easier(stage, losses);
       assert.deepEqual(now.help, ['queen']);
-      assert.ok(now.pace >= before.pace && now.pace <= stage.pace * 2 && !(now.perWord > before.perWord) && !(now.sun < before.sun), `level ${n}`);
+      assert.ok(now.pace > stage.pace && now.pace >= before.pace && now.pace <= stage.pace * 2, `level ${n}`);
+      assert.ok(!(now.perWord > before.perWord) && !(now.sun < before.sun), `level ${n}`);
+      assert.ok(losses > 2 ? toDo(now) <= toDo(before) : toDo(now) === toDo(stage), `level ${n}`);
+      assert.deepEqual([now.asks, easier(stage, losses, true).goal], [stage.asks, stage.goal], 'its challenges, and the goal of a level that was won before, stay');
       before = now;
     }
+    assert.ok(toDo(before) < toDo(stage) * 0.72 && toDo(before) >= toDo(stage) * 0.5, `level ${n}: ${toDo(before)} of ${toDo(stage)}`);
+    assert.ok(goalText(before.goal).length <= (before.goal.words ? 90 : 31), `level ${n}: ${goalText(before.goal)}`);
     assert.ok(Game.restore(ALL, JSON.parse(JSON.stringify(Game.create(ALL, { stage: before }).s))));
   }
 });

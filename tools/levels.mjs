@@ -72,12 +72,12 @@ const between = (n, points) => {
   const [[a, from], [b, to]] = [points[i - 1], points[i]];
   return from + (to - from) * (n - a) / (b - a);
 };
-/** Seconds a level should take: two minutes at first, and up to five for the hardest. */
-const lengthOf = (n) => between(n, [[1, 125], [5, 140], [15, 165], [40, 190], [80, 215], [150, 240]]) * (isHard(n) ? 1.2 : 1);
+/** Seconds a level should take: over two minutes at first, and up to five for the hardest. */
+const lengthOf = (n) => between(n, [[1, 150], [5, 155], [15, 165], [40, 190], [80, 215], [150, 240]]) * (isHard(n) ? 1.2 : 1);
 /** The least seconds between bees, so that the first levels are never in a hurry. */
-const quickest = (n) => between(n, [[1, 1.6], [5, 1.2], [10, 0.9], [15, 0.7], [20, 0.6], [40, 0.48], [80, 0.42]]) * (isHard(n) ? 0.85 : 1);
+const quickest = (n) => between(n, [[1, 1.3], [5, 1], [10, 0.9], [15, 0.7], [20, 0.6], [40, 0.48], [80, 0.42]]) * (isHard(n) ? 0.85 : 1);
 /** About where the pace will end up, to start from. */
-const likely = (n) => between(n, [[1, 1.7], [10, 1.05], [20, 0.9], [60, 0.75], [150, 0.65]]);
+const likely = (n) => between(n, [[1, 1.4], [10, 1.05], [20, 0.9], [60, 0.75], [150, 0.65]]);
 /** The share of games people should win. */
 const chanceOf = (n) => between(n, [[1, 0.98], [10, 0.93], [20, 0.87], [40, 0.79], [80, 0.7], [150, 0.6]]) - (isHard(n) ? 0.12 : 0);
 /** The share of winners that should do the first challenge, and the second. */

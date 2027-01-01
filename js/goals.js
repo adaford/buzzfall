@@ -103,3 +103,11 @@ export const GOALS = {
 };
 
 export const goalText = (goal) => GOALS[goal.type].text(goal);
+
+/** The goal of a level with only this share of it left to do. */
+export function smaller(goal, share) {
+  const part = (n, step = 1) => Math.max(1, Math.round((n * share) / step)) * step;
+  if (goal.words) return { ...goal, words: goal.words.slice(0, part(goal.words.length)) };
+  if (goal.cells) return { ...goal, cells: goal.cells.slice(0, part(goal.cells.length)) };
+  return { ...goal, need: part(goal.need, { score: 250, hold: 5 }[goal.type]) };
+}

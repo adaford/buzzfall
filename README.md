@@ -84,7 +84,7 @@ goal and the two challenges, the perks, and the seconds between bees. Edit a lin
 by hand, or let the tool make them all again after a change to the rules:
 
 ```
-node tools/levels.mjs           # make all 150 (takes a quarter of an hour)
+node tools/levels.mjs           # make all 150 (takes about 20 minutes)
 node tools/levels.mjs 21 22     # show what it would make of these
 node tools/levels.mjs check     # have simulated players try each one
 ```

@@ -306,7 +306,7 @@ function lookForLevel() {
 }
 
 /** The level, with a little help for someone who keeps losing it. */
-const prepare = (n) => easier(levelAt(n), lossesOn(n));
+const prepare = (n) => easier(levelAt(n), lossesOn(n), starsOf(n) > 0);
 
 /** The level of a game in progress that playing level n would end, or undefined. */
 function inTheWay(n) {
@@ -503,8 +503,10 @@ function lose(why) {
   }
   play('lose');
   failed(s.stage.n);
-  const tip = lossesOn(s.stage.n) > 1 ? 'Next time a Queen will come to help.'
-    : hiding ? `Still hiding in the hive: <b>${hiding}</b>` : '';
+  const { help, goal } = prepare(s.stage.n);
+  const tip = goalText(goal) !== goalText(s.stage.goal) ? 'Next time the goal is a little smaller.'
+    : help ? 'Next time a Queen will come to help.'
+      : hiding ? `Still hiding in the hive: <b>${hiding}</b>` : '';
   soon(1.6, () => {
     mode = 'done';
     cards.lost(game, why, tip);
