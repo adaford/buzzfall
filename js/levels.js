@@ -29,7 +29,7 @@ words 24, length 6 4, topic animal 6 | four jokers | 1.25
 words 29, has b 4, length 7 | turns | 5.80
 score 9750, power bolt 4, clear 40 | fast delivery | 1.10
 words 29, gold 6, points 400 3 | rows storm | 0.60
-score 11000, twice e 4, chunk sh 2 | five leak | 0.60
+score 5000, twice e 2, chunk sh | five leak | 1.45
 words 24, ends d 5, same 6 | upside friendly | 1.25
 spell honey sunny daisy nectar, chunk ing 6, without e 6 5 | dry ings | 1.00
 long 15 5+, ends y 7, score 15500 | goo delivery | 0.60
@@ -50,7 +50,7 @@ hold 180, chunk ai 3, length 8 | delivery flood:t | 0.63
 spell bees lily peach sunlight flower syrup, has f 6, twice l 4 | streak leak vowels | 0.54
 score 12750, mirror 4, without s 6 5 | surge shuffle | 0.72
 words 33, twice a 2, topic body 6 | duos upside | 0.99
-spell clover robin sunny beetle, ends l 2, starts e 4 | doubleblast five | 0.73
+spell clover robin sunny, ends l 2, starts e 3 | doubleblast five | 1.10
 words 39, topic family 2, points 1200 | patient ice | 0.82
 powers 19, length 7 2, chunk ch 5 | jokers vowels | 0.74
 babies 9, mirror 5, score 8750 | friendly fickle turns | 5.60
@@ -77,7 +77,7 @@ spell honey stripe salad lemonade sunshine weather, starts b 7, topic number 4 |
 score 9750, twice r 3, chunk th 5 | slow thief | 0.55
 words 44, topic plant 5, power queen | duos moon noends | 0.87
 hold 200, ends m 6, chunk ing 2 | surge flood:o snowball | 0.87
-words 32, starts d 6, length 7 6 | tidy friendly tumbled five | 0.57
+words 24, starts d 4, twice n 3 | tidy friendly tumbled five | 1.00
 score 8500, ends h 4, has x 2 | freeze narrow | 0.74
 spell tomato beetle turtle stinger butterfly raspberry branch, mirror 4, length 8 | streak carousel | 0.72
 words 49, starts f 6, chunk tr 5 | ings windy:r | 0.70
@@ -102,7 +102,7 @@ words 50, score 10250, has v 6 | plural windy:l | 0.75
 babies 13, length 7 3, clear 40 | friendly thief | 0.70
 words 50, without e 6 3, score 12250 | freeze mystery strict | 0.77
 spell mushroom popcorn meadow blossom garden picnic, starts h 7, points 900 | tidy low | 0.70
-words 27, ends e 6, power queen 2 | plural shuffle five | 0.71
+words 23, ends e 6, power queen 2 | plural shuffle five | 1.00
 long 11 6+, topic job 5, length 7 5 | friendly turns goo | 8.00
 babies 7, starts o 5, vowels 4 2 | jokers even ticking | 0.94
 score 10750, ends h 4, has x 3 | queen leak different | 0.72
@@ -163,7 +163,7 @@ long 25 5+, chunk ou 2, without e 7 | vowelblast moon dry | 0.63
 babies 13, vowels 4, length 9 | queen ings twins | 0.63
 long 28 5+, clear 30, points 900 3 | leak flood:o | 0.49
 words 54, length 7 4, score 20000 | tidy storm strict narrow | 0.44
-long 20 6+, points 1200 3, ends m | doubleblast messy low five | 0.57
+long 14 6+, points 1200 2, ends m | doubleblast messy low five | 0.95
 words 47, topic number 2, twice t 2 | hints must:e odd | 1.00
 score 10500, points 700, length 8 | freeze thief flood:l | 0.54
 hold 240, topic vehicle 4, vowels 4 | ings twins waves nopower | 1.14

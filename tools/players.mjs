@@ -32,6 +32,14 @@ const SLOWER = {
   tricky: 1.08, vowels: 1.06, goo: 1.05,
 };
 
+/**
+ * Seconds from when the bees point a word out until it is made. They show it with
+ * one quick ripple. A short word is easy to catch, but where every word is long
+ * most people have to see a few ripples first. Without this, everybody kept up on
+ * level 12 at a pace that the owner found far too hard.
+ */
+const followTip = (rules, think) => 1 + think * (rules.min >= LONG ? 1.15 : 0.15);
+
 const total = (list) => list.reduce((a, b) => a + b, 0);
 
 /** Chance, but the same again with the same seed. */
@@ -116,7 +124,7 @@ export function play(stage, person, seed, { most = 600, at, sees, chase = PEOPLE
     }
     game.events.length = 0;
     const wait = s.full ? Math.min(5, rules.hintAfter) : rules.hintAfter;
-    const isShown = s.time - since > wait + 1 + think * 0.15; // and seen, and dragged
+    const isShown = s.time - since > wait + followTip(rules, think); // and seen, and dragged
     if ((s.time < next && !isShown) || s.over) continue;
     if (s.dark) { next = s.time + s.dark + 0.3; continue; }
     const byHint = s.time < next; // they have looked for so long that the bees point one out
@@ -183,7 +191,7 @@ export function winsItself(stage, seed, { most = 600, hints = false } = {}) {
   while (!s.over && s.time < most) {
     game.update(1 / 12);
     game.events.length = 0;
-    const wait = (s.full ? Math.min(5, rules.hintAfter) : rules.hintAfter) + 2.5; // to see it, and to drag
+    const wait = (s.full ? Math.min(5, rules.hintAfter) : rules.hintAfter) + (rules.min >= LONG ? 6 : 2.5); // to see it, and to drag
     if (!hints || s.over || s.dark || s.time - since < wait) continue;
     const path = game.hint(random);
     if (!path) continue;

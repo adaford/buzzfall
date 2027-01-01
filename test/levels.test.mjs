@@ -1030,6 +1030,19 @@ test('every level is a mixture that goes together and can be done', () => {
   assert.deepEqual(Object.keys(PERKS).filter((id) => !used.has(id)), [], 'every perk is on the map');
 });
 
+test('letters come slower where only words of five letters or more count', () => {
+  const all = Array.from({ length: LEVEL_COUNT }, (_, i) => levelAt(i + 1));
+  const isLong = ({ perks }) => rulesFor(perks).min >= 5;
+  const isPlain = ({ perks }) => !perks.some((perk) => PERKS[perk.split(':')[0]].groups.some((group) => ['speed', 'rhythm'].includes(group)));
+  const long = all.filter((stage) => isLong(stage) && isPlain(stage));
+  assert.ok(long.length >= 5);
+  for (const { n, pace } of long) {
+    const near = all.filter((stage) => !isLong(stage) && isPlain(stage)).sort((a, b) => Math.abs(a.n - n) - Math.abs(b.n - n)).slice(0, 10);
+    const usual = near.map((stage) => stage.pace).sort((a, b) => a - b)[5];
+    assert.ok(pace > usual * 1.25, `level ${n}: a letter every ${pace} s, and every ${usual} s on the levels around`);
+  }
+});
+
 test('lightning does not win a level all by itself, except where it shows what it can do', () => {
   for (let n = 7; n <= LEVEL_COUNT; n++) {
     if (!levelAt(n).perks.includes('storm')) continue;

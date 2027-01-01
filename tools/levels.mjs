@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { challengeText, doesFor, isAbout, parseChallenge } from '../js/challenges.js';
-import { fewestFor, lettersFor, powersWith } from '../js/engine.js';
+import { LONG, fewestFor, lettersFor, powersWith } from '../js/engine.js';
 import { goalText } from '../js/goals.js';
 import { LEVEL_COUNT, WAX, isHard, levelAt, parseLevel } from '../js/levels.js';
 import { PERKS, goTogether, rulesFor } from '../js/perks.js';
@@ -100,8 +100,12 @@ const chanceOf = (n) => between(n, n <= 20 ? [[1, 0.98], [5, 0.95], [10, 0.86], 
 const doersOf = (n) => [between(n, [[1, 0.85], [20, 0.65]]), between(n, [[1, 0.55], [20, 0.3]])];
 /** The most that may do one without a look at it. */
 const luckyOf = (n) => between(n, [[3, 0.95], [15, 0.7]]);
+/** Do only words of five letters or more count here? */
+const isLongOnly = (perks) => rulesFor(perks).min >= LONG;
 /** The share of games that may be won by tracing the hints only. At first that is fine, and with Your Move they cost nothing. */
-const ledOf = (n, perks) => (perks.includes('turns') ? 1 : between(n, [[5, 1], [15, 0.5]]));
+const ledOf = (n, perks) => (perks.includes('turns') || isLongOnly(perks) ? 1 : between(n, [[5, 1], [15, 0.5]]));
+/** How far off a share of winners is. Where only long words count more may win than planned, as letters have to come slowly. */
+const missOf = (n, perks, won) => (isLongOnly(perks) ? Math.max(0, chanceOf(n) - won) : Math.abs(won - chanceOf(n)));
 
 const idOf = (perk) => perk.split(':')[0];
 const kindOf = (id) => PERKS[id].kind;
@@ -248,16 +252,21 @@ function setAmount(n, recipe, pace) {
   return [type, Math.max(type === 'babies' ? 3 : 5, Math.min(type === 'babies' ? 15 : 99, Math.round(reached))), size].filter(Boolean).join(' ');
 }
 
+/** Where only words of five letters or more count, letters come this much slower than on the levels around. */
+const LONG_ONLY = 1.3;
+
 /**
  * The paces that keep the promise of a perk for speed, when `usual` is the time
- * between bees on the levels around: Speedy Bees have to be faster than that.
+ * between bees on the levels around: Speedy Bees have to be faster than that, and
+ * where only long words count there has to be more time.
  */
 function limits({ perks }, usual) {
   const { speed } = rulesFor(perks);
-  if (!usual) return [0, Infinity];
-  if (perks.includes('slow')) return [usual * 1.15 * speed, Infinity];
-  if (perks.includes('fast')) return [0, (usual / 1.15) * speed];
-  return [0, Infinity];
+  if (!usual || isTurns({ perks })) return [0, Infinity];
+  const own = isLongOnly(perks) ? usual * LONG_ONLY : usual;
+  if (perks.includes('slow')) return [own * 1.15 * speed, Infinity];
+  if (perks.includes('fast')) return [0, (own / 1.15) * speed];
+  return [isLongOnly(perks) ? own : 0, Infinity];
 }
 
 /** The goal with more or less of it. */
@@ -641,7 +650,7 @@ function judge(n, { recipe, pace, sun, asks, games, time, won, shares, lucky }, 
   const shuffles = sum(games.map((game) => game.shuffles)) / games.length;
   const alone = times(12, (i) => winsItself(parseLevel(text, n), i + 1)).filter(Boolean).length;
   const over = (off, most) => Math.max(0, off - most);
-  const bad = alone + 4 * over(ledShare(n, parseLevel(text, n)), ledOf(n, recipe.perks)) + over(shuffles, 1.2) + 6 * over(Math.abs(won - chanceOf(n)), 0.1) + 3 * over(Math.abs(Math.log(time / lengthOf(n))), 0.25)
+  const bad = alone + 4 * over(ledShare(n, parseLevel(text, n)), ledOf(n, recipe.perks)) + over(shuffles, 1.2) + 6 * over(missOf(n, recipe.perks, won), 0.1) + 3 * over(Math.abs(Math.log(time / lengthOf(n))), 0.25)
     + sum(shares.map((share, i) => 3 * over(Math.abs(share - doersOf(n)[i]), 0.2))) + sum(lucky.map((share) => 4 * over(share, luckyOf(n))));
   return { n, text, bad: won && !Number.isNaN(bad) ? bad : 99, won, time, shuffles, shares, lucky }; // without a winner nothing can be said
 }
@@ -709,9 +718,10 @@ const percent = (x) => `${Math.round(x * 100)}%`.padStart(4);
 /** What is not as it should be with a level that came out like this. */
 function faultsOf(n, { won, time, shares, lucky, led }) {
   const long = time / lengthOf(n);
+  const { perks } = levelAt(n);
   return [
-    led > ledOf(n, levelAt(n).perks) + 0.1 && `${percent(led).trim()} win with the hints alone`,
-    Math.abs(won - chanceOf(n)) > 0.12 && `${percent(won).trim()} win, not ${percent(chanceOf(n)).trim()}`,
+    led > ledOf(n, perks) + 0.1 && `${percent(led).trim()} win with the hints alone`,
+    missOf(n, perks, won) > 0.12 && `${percent(won).trim()} win, not ${percent(chanceOf(n)).trim()}`,
     (long < 0.7 || long > 1.35) && `takes ${Math.round(time)} s, not ${Math.round(lengthOf(n))} s`,
     ...shares.map((share, i) => Math.abs(share - doersOf(n)[i]) > 0.25 && `star ${i + 2} for ${percent(share).trim()}`),
     ...lucky.map((share, i) => share > luckyOf(n) + 0.05 && `star ${i + 2} by itself for ${percent(share).trim()}`),
@@ -761,7 +771,8 @@ function isLikeOthers(n, level, made, from, to) {
 
 /** The middle time between bees on the ten nearest levels with ordinary ones. */
 function usualAt(n, made) {
-  const plain = made.filter((other) => other.n !== n && !parts(other.text).perks.some((perk) => PERKS[idOf(perk)].groups.some((group) => ['speed', 'rhythm'].includes(group))));
+  const isPlain = (perk) => perk !== 'five' && !PERKS[idOf(perk)].groups.some((group) => ['speed', 'rhythm'].includes(group));
+  const plain = made.filter((other) => other.n !== n && parts(other.text).perks.every(isPlain));
   const near = plain.sort((a, b) => Math.abs(a.n - n) - Math.abs(b.n - n)).slice(0, 10);
   return median(near.map(({ text }) => Number(text.split('|')[2])));
 }
