@@ -62,6 +62,7 @@ export class Renderer {
     this.shake = 0;
     this.flash = 0;
     this.flashColor = '#fff';
+    this.boomAt = -9; // when the last one was, or will be
     this.wrong = null; // { ids, age }
     this.done = false; // the level is won, so the bees have gone
     this.dim = 0; // how dark it is, 0 to 1
@@ -260,20 +261,22 @@ export class Renderer {
       const { x, y } = this.spot(spot);
       this.later(0.1, () => this.burst(x, y, ['#e8fbff', '#a9e3fb', '#fff'], 10, { speed: 170, size: 0.14 }));
     }
-    if (play.boom) this.later(play.boom.delay, () => this.#boom(end.x, end.y));
+    if (play.boom) {
+      this.boomAt = this.time + play.boom.delay;
+      this.later(play.boom.delay, () => this.#boom(end.x, end.y, play.boom.points));
+    }
 
     const mid = spots.reduce((sum, p) => ({ x: sum.x + p.x / spots.length, y: sum.y + p.y / spots.length }), { x: 0, y: 0 });
     const x = clamp(mid.x, 76, this.width - 76);
     const y = Math.max(mid.y - this.cell * 0.5, this.top + 30);
     const size = clamp(24 + play.length * 2.4 + (play.times > 1 ? 6 : 0), 26, 46);
-    const late = play.boom ? 0.65 : 0; // the bang comes first
-    this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 + late });
-    if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 + late });
+    this.float(`+${play.points.toLocaleString('en-US')}`, x, y, { size, delay: 0.08 });
+    if (play.times > 1) this.float(`×${play.times}`, x, y + size * 0.95, { size: size * 0.8, color: '#ffe169', delay: 0.16 });
     if (praise && !play.boom) this.float(praise, this.width / 2, this.top + this.cell * 1.3, { size: 34, color: '#fff3c4', life: 1.35, rise: 26, delay: 0.12 });
   }
 
-  /** The reward for a challenge. */
-  #boom(x, y) {
+  /** The reward for a challenge, and what it earns on top of the word. */
+  #boom(x, y, points) {
     for (const [color, to, life, width] of [['#fff', 5, 0.5, 0.9], ['#ffd34d', 8, 0.75, 0.7], ['#ff7a3c', 7, 0.9, 0.5], ['#c86bf5', 10, 1, 0.3]]) {
       this.ring(x, y, color, to, { life, width });
     }
@@ -281,7 +284,10 @@ export class Renderer {
     this.flashColor = '#fff3c0';
     this.shake = 20;
     this.burst(x, y, ['#ffd34d', '#ff7a3c', '#fff', '#c86bf5'], 60, { speed: 620, size: 0.2, life: 1, up: 160 });
-    this.float('BOOM!', this.width / 2, this.top + this.cell * 3.4, { size: 78, color: '#ffe169', edge: '#7a1f9c', life: 1.25, rise: 20 });
+    const look = { color: '#ffe169', edge: '#7a1f9c', life: 1.25, rise: 20 };
+    const top = this.top + this.cell * 3.4;
+    this.float('BOOM!', this.width / 2, top, { ...look, size: 78 });
+    this.float(`+${points.toLocaleString('en-US')}`, this.width / 2, top + 58, { ...look, size: 34, color: '#fff', delay: 0.12 });
   }
 
   #blast({ power, col, row }, x, y) {
@@ -327,15 +333,15 @@ export class Renderer {
   }
 
   /** A blast that no word asked for: a thunderstorm, or a second chance. */
-  onBlast({ why, gone, blasts, points }) {
+  onBlast({ why, gone, blasts, points, boom }) {
     const [first] = blasts.length ? blasts : gone;
     const { x, y } = first ? this.spot(first) : { x: this.width / 2, y: this.top };
     if (why === 'storm') this.#bolt(x + spread(40), -20, x, y, 0.5);
     this.#goAway(gone, { x, y });
     for (const blast of blasts) this.later(blast.delay, () => this.#blast(blast, this.cellX(blast.col), this.cellY(blast.col, blast.row)));
-    if (why === 'second' || why === 'challenge') {
-      this.later(0.4, () => this.#boom(x, y));
-      if (why === 'second') this.announce('Second chance!', '', { delay: 0.5 });
+    if (boom) {
+      this.later(boom.delay, () => this.#boom(x, y, points));
+      if (why === 'second') this.announce('Second chance!', '', { delay: 0.45 });
     } else this.float(`+${points}`, clamp(x, 60, this.width - 60), y - this.cell, { size: 26, delay: 0.2 });
   }
 
@@ -422,7 +428,8 @@ export class Renderer {
   }
 
   onLevel(level) {
-    this.announce(`Level ${level}`, 'The bees bring a gift!', { size: 46, life: 2, delay: 0.35 });
+    const delay = Math.max(0.35, this.boomAt + 1.2 - this.time); // not behind a BOOM!
+    this.announce(`Level ${level}`, 'The bees bring a gift!', { size: 46, life: 2, delay });
     const colors = ['#ffd34d', '#ff9d0a', '#fff', '#8be2ff', '#79cc36'];
     for (let i = 0; i < 5; i++) {
       this.later(i * 0.09, () => this.burst(this.width * (0.15 + i * 0.175), this.top + this.cell * 1.2, colors, 10, { speed: 220, life: 0.9, up: 160 }));
@@ -568,6 +575,7 @@ export class Renderer {
         else this.#tile(tile, x, y, col, row, ui);
       });
     });
+    for (const ghost of this.ghosts) if (this.#isBelow(ghost)) this.#trembling(ghost);
     const { goal } = game.s;
     if (goal?.type === 'wax') {
       const pulse = 1 + 0.02 * Math.sin(this.time * 3);
@@ -685,19 +693,29 @@ export class Renderer {
     this.#stamp(this.sprites.glow(color), x, y, size * (1.02 + pulse * 0.08), undefined, 0.45 + pulse * 0.45);
   }
 
+  /** Until a blast takes it, a letter stays under the honey of its cell. */
+  #isBelow({ wait, cause }) {
+    return wait > 0 && cause !== 'word';
+  }
+
+  #ghost({ tile, style }, ...where) {
+    this.#stamp(this.#sprite(tile, style), ...where);
+    if (tile.ice) this.#stamp(this.sprites.frost(), ...where);
+  }
+
+  /** Letters about to be blown up tremble and swell. */
+  #trembling(ghost) {
+    const near = ghost.cause === 'boom' && !this.calm ? clamp(1 - ghost.wait / 0.35) : 0;
+    this.#ghost(ghost, ghost.x + spread(near * 2.4), ghost.y + spread(near * 2.4), 1 + near * 0.08);
+  }
+
   #ghosts(dt) {
     this.ghosts = this.ghosts.filter((ghost) => {
       const { tile, style, cause, fling } = ghost;
-      const draw = (...where) => {
-        this.#stamp(this.#sprite(tile, style), ...where);
-        if (tile.ice) this.#stamp(this.sprites.frost(), ...where);
-      };
+      const draw = (...where) => this.#ghost(ghost, ...where);
       if (ghost.wait > 0) {
+        if (!this.#isBelow(ghost)) draw(ghost.x, ghost.y, 1.07);
         ghost.wait -= dt;
-        const size = cause === 'word' ? 1.07 : 1;
-        // Letters about to be blown up tremble and swell.
-        const near = cause === 'boom' && !this.calm ? clamp(1 - ghost.wait / 0.35) : 0;
-        draw(ghost.x + spread(near * 2.4), ghost.y + spread(near * 2.4), size + near * 0.08);
         return true;
       }
       if (ghost.age === 0) {

@@ -223,17 +223,20 @@ export function levelAt(n) {
  * nobody is stuck for ever. After two a queen comes and the bees are calmer, and
  * they get calmer every time. After three there is also less to do, but not for
  * those who have won it before: they are after its stars, and need the time.
+ *
+ * More time does not make long words any likelier, so fewer of those will do.
+ * Nor would fewer letters after each word, so "turns" levels keep most of them.
  */
 export function easier(stage, losses, won = false) {
   if (losses < 2) return stage;
   const calmer = Math.min(2, 1.25 ** (losses - 1));
-  const share = Math.max(0.6, 0.85 ** (losses - 2));
+  const share = stage.goal.type === 'long' ? Math.max(0.5, 0.75 ** (losses - 2)) : Math.max(0.6, 0.85 ** (losses - 2));
   return {
     ...stage,
     goal: won || share === 1 ? stage.goal : smaller(stage.goal, share),
     help: ['queen'], // she comes when the hive fills up
     pace: stage.pace * calmer,
-    ...(stage.perWord && { perWord: stage.perWord / calmer }),
+    ...(stage.perWord && { perWord: stage.perWord / 1.25 }),
     ...(stage.sun && { sun: Math.round(stage.sun * calmer) }),
   };
 }

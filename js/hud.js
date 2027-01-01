@@ -6,7 +6,7 @@
 
 import { play } from './audio.js';
 import { challengeText, quickWords } from './challenges.js';
-import { POWERS } from './engine.js';
+import { POWERS, lettersFor } from './engine.js';
 import { GOALS, clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
 import { $, again, middle, number, task, tilePicture } from './pictures.js';
@@ -31,13 +31,20 @@ function put(id, html) {
   $(id).innerHTML = html;
 }
 
+/** True when this is not what it was. */
+function isNews(key, value) {
+  if (written.get(key) === value) return false;
+  written.set(key, value);
+  return true;
+}
+
 export function setUp(effects) {
   fx = effects;
   $('pause').innerHTML = icon('pause');
 }
 
-/** Show a game that starts or goes on. */
-export function begin(next) {
+/** Show a game that starts or goes on. @param {boolean[]} owned the stars that the player has already */
+export function begin(next, owned) {
   game = next;
   const { s, rules } = game;
   score = s.score;
@@ -48,13 +55,14 @@ export function begin(next) {
   filled = new Set(s.goal?.got?.flatMap((got, i) => (got ? [i] : [])));
 
   const todo = $('todo');
-  todo.innerHTML = (s.stage ? ['goal', 'ask', 'ask'] : ['goal', 'ask']).map((kind) => task(kind, '')).join('')
+  todo.innerHTML = (s.stage ? ['goal', 'ask', 'ask'] : ['goal', 'ask']).map((kind, i) => task(kind, '', { owned: owned[i] })).join('')
     + (rules.sunset ? `<div id="sun">${icon('sunset')}<div class="bar"><i></i></div><b></b></div>` : '');
   todo.className = s.stage ? '' : 'endless';
   rows = [...todo.querySelectorAll('.task')].map((el) => {
     const [fill, mark, what, count] = el.children;
     return { el, fill, mark, what, count, now: {} };
   });
+  written.delete('sun');
   $('perks').innerHTML = (s.stage?.perks ?? []).map(badge).join('');
   $('side').classList.toggle('few', !s.stage || s.stage.perks.length < 3);
   if (s.time < 0.5) again(todo, 'deal');
@@ -80,7 +88,7 @@ function goalRow() {
   if (type === 'hold') return { ...row, count: clock(need - goal.have), widest: clock(need), share: goal.have / need };
   if (type !== 'spell') return row;
   const { words } = goal;
-  const count = words.length > 1 ? `${word + 1}/${words.length}` : '';
+  const count = words.length > 1 ? `${word}/${words.length}` : ''; // how many are finished, as in the other rows
   return { ...row, text: boxes(words[word]), count, widest: count };
 }
 
@@ -88,9 +96,10 @@ function askRow(ask, i) {
   const { kind, need, done } = ask;
   const row = { text: challengeText(ask), count: need > 1 ? `${have[i]}/${need}` : '', widest: need > 1 ? `${need}/${need}` : '', share: need > 1 ? have[i] / need : 0 };
   if (kind === 'score') return { ...row, count: number(Math.min(score, need)), widest: number(need), share: score / need };
-  if (kind !== 'quick' || done) return row;
+  if (kind !== 'quick') return row;
   // It counts the words, and the bar shows how long the first of them still counts.
   const { n, seconds } = ask;
+  if (done) return { ...row, count: `${n}/${n}`, share: 1 };
   const times = quickWords(ask, game.s);
   return { ...row, count: `${times.length}/${n}`, widest: `${n}/${n}`, share: times.length ? (times[0] + seconds - game.s.time) / seconds : 0 };
 }
@@ -144,11 +153,13 @@ export function tick(dt) {
   if (score < s.score) score = Math.min(s.score, score + Math.max(1, (s.score - score) * Math.min(1, dt * 9)));
   const next = s.stage ? [goalRow(), ...s.asks.map((ask, i) => askRow(ask, i + 1))] : endlessRows();
   rows.forEach((row, i) => paint(row, { ...next[i], done: Boolean(s.stage && lit[i]) }));
+  // The word being spelled may lie over the bees, which show how long a full hive still has.
+  const time = s.full ? Math.round(Math.max(0, s.grace / rules.grace) * 100) / 100 : 0;
+  if (isNews('time', time)) $('bubble').style.setProperty('--left', time);
   if (!rules.sunset) return;
   const full = Math.round((s.daylight / s.stage.sun) * 200) / 2;
   const left = clock(s.daylight);
-  if (written.get('sun') === left + full) return;
-  written.set('sun', left + full);
+  if (!isNews('sun', left + full)) return;
   const [, bar, text] = $('sun').children;
   bar.firstElementChild.style.transform = `scaleX(${full / 100})`;
   text.textContent = left;
@@ -175,13 +186,14 @@ export function collect(points, gained) {
   const [row] = rows;
   const from = have[0];
   const now = goal.have;
+  const shown = word; // the next one may be on show by the time the drops land
   points = points.slice(0, 9);
   points.forEach((point, i) => {
     const box = goal.type === 'spell' ? row.what.children[point.place] : null;
     fx.fly(point, middle(box ?? row.mark), { delay: i * 0.06, size: 10 }).then(() => {
       if (game !== mine) return;
       have[0] = Math.max(have[0], i === points.length - 1 ? now : Math.round(from + (gained * (i + 1)) / points.length));
-      if (box) filled.add(point.place);
+      if (box && word === shown) filled.add(point.place);
       again(row.el, 'pop');
       play('goal', have[0] / goal.need);
       if (goal.type === 'spell' && i === points.length - 1) setTimeout(nextWord, 350, mine);
@@ -200,8 +212,11 @@ function nextWord(mine) {
   again(rows[0].el, 'pop');
 }
 
-/** A word has done something for a challenge. What is done flies there from this point. */
-export function advance(from, delay = 0) {
+/**
+ * A word has done something for a challenge. What is done flies there from this
+ * point. `helped` is how much it did for each.
+ */
+export function advance(from, delay = 0, helped = [1, 1]) {
   const mine = game;
   const { s } = game;
   if (!s.stage) return;
@@ -212,7 +227,7 @@ export function advance(from, delay = 0) {
       return;
     }
     const now = ask.have;
-    if (now <= have[i] || ask.kind === 'score') return;
+    if (!helped[k] || now <= have[i] || ask.kind === 'score') return;
     fx.fly(from, middle(rows[i].mark), { delay, size: 11, color: '#c86bf5' }).then(() => {
       if (game !== mine) return;
       have[i] = Math.max(have[i], now);
@@ -247,6 +262,7 @@ export function offer() {
   const [, row] = rows;
   tick(0);
   row.el.classList.toggle('on', Boolean(game.s.asks.length));
+  $('todo').classList.remove('deal'); // or that would win
   if (game.s.asks.length) again(row.el, 'arrive');
 }
 
@@ -299,8 +315,8 @@ export function hideWord(wait) {
 /** Which lengths give which power, where there is room to say so. */
 export function paintLegend() {
   if (!game) return;
-  const { powers, sooner, min } = game.rules;
-  const rules = POWERS.map(({ from, power }) => ({ from: from - sooner, power }));
-  $('legend').innerHTML = (powers ? rules : []).reverse().filter(({ from }) => from >= min)
+  const { rules } = game;
+  const made = (rules.powers ? POWERS : []).map(({ power }) => ({ from: lettersFor(power, rules), power }));
+  $('legend').innerHTML = made.reverse().filter(({ from }) => from >= rules.min)
     .map(({ from, power }) => `<div>${from}${power === 'queen' ? '+' : ''}<img alt="" src="${tilePicture('s', power, power)}"></div>`).join('');
 }

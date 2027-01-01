@@ -749,14 +749,10 @@ function paintWax(ctx, layers) {
     hexPath(ctx, 0, y, size);
     ctx.stroke();
   };
-  // Every further layer is another ring of honey further in, and the letter shines through more of it.
+  // Every further layer is another thin ring further in. The letter and its sign stay clear of them.
   for (let i = layers - 1; i > 0; i--) {
-    hexPath(ctx, 0, 0, 0.95);
-    ctx.fillStyle = 'rgba(255, 160, 10, .2)';
-    ctx.fill();
-    rim(0.17, '#8a4300', 0, 0.95 - i * 0.15);
-    rim(0.11, '#ffb520', 0, 0.95 - i * 0.15);
-    rim(0.03, 'rgba(255,252,220,.8)', -0.02, 0.95 - i * 0.15);
+    rim(0.09, '#8a4300', 0, 0.9 - i * 0.075);
+    rim(0.05, '#ffb520', 0, 0.9 - i * 0.075);
   }
   const h = (0.95 * SQRT3) / 2;
   const drips = [[-0.36, -h, 0.09, 0.2], [-0.12, -h, 0.065, 0.1], [0.34, -h, 0.085, 0.17], [-0.3, h, 0.075, 0.13], [0.06, h, 0.095, 0.2], [0.36, h, 0.06, 0.09], [-0.72, -0.4, 0.07, 0.13], [0.75, -0.34, 0.07, 0.16]];

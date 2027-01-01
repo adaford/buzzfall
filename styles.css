@@ -265,9 +265,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #todo b i { display: inline-block; vertical-align: middle; width: 1.2em; height: calc(var(--row) - 6px); margin: -2px .06em 0; border-radius: 5px; background: rgba(0, 0, 0, .34); color: #e5bd88; font-style: normal; line-height: calc(var(--row) - 6px); text-align: center; text-transform: uppercase; text-shadow: none; }
 #todo b i.on { background: #ffc934; color: #5a2800; animation: pop .45s; }
 /* The word under the finger would help with this one. */
-#todo .lit { box-shadow: inset 0 0 0 2.5px #ffe169; }
-#todo .lit::after { content: ''; position: absolute; inset: 0; background: rgba(255, 236, 160, .26); }
-#todo .lit .mark { color: #ffe169; }
+#todo .lit::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 2.5px #ffe169; }
+#todo .lit .mark, .task.owned:not(.done) .mark { color: #ffd34d; }
 #todo .pop .mark, #todo .pop .count { animation: pop .4s; }
 @keyframes pop { 30% { transform: scale(1.34); } 65% { transform: scale(.94); } }
 #todo .won::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0; animation: shine .7s; }
@@ -374,6 +373,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 #bubble #boom { display: flex; align-items: center; gap: 3px; color: #6326b8; }
 #bubble #boom:empty { display: none; }
 #boom .icon { font-size: 24px; color: #ff9d0a; animation: pop .5s infinite; }
+/* How long a full hive still has, as it covers the bees that show it. */
+#bubble::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: 2px; height: 6px; border-radius: 3px; background: #ff3a20; transform: scaleX(var(--left, 0)); transform-origin: left; }
 #bubble.no { background: linear-gradient(#fff0ec, #ffd3ca); border-color: #b03a2a; box-shadow: 0 4px 0 #b03a2a, 0 9px 18px rgba(50, 25, 0, .3); animation: shake .36s; }
 @keyframes shake {
   20%, 60% { transform: translate(calc(-50% - 7px), 0); }
@@ -426,6 +427,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 @keyframes appear { from { opacity: 0; } }
 .card {
   position: relative;
+  isolation: isolate; /* what stays in sight in it does not lie over the curtain */
   width: 100%;
   max-width: 356px;
   margin: auto;

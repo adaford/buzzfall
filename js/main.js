@@ -5,7 +5,7 @@
 import { hush, play, setSound, unlock } from './audio.js';
 import * as cards from './cards.js';
 import { Drag } from './drag.js';
-import { Game, RIPPLE } from './engine.js';
+import { Game, RIPPLE, lettersFor } from './engine.js';
 import { Fx } from './fx.js';
 import { goalText } from './goals.js';
 import * as hud from './hud.js';
@@ -22,12 +22,12 @@ import {
 import { WORLDS } from './worlds.js';
 
 const PRAISE = { 5: 'Sweet!', 6: 'Bee-autiful!', 7: 'Un-bee-lievable!' };
-// Said once, when the player makes the first of each.
+// Said once, when the player makes the first of each: "4 letters: Honey!"
 const FIRST = {
-  honey: ['A Honey letter!', 'Use it for double points'],
-  bomb: ['A Bomb letter!', 'Use it to blow up what is near'],
-  bolt: ['A Lightning letter!', 'Use it to clear three lines'],
-  queen: ['The Queen!', 'She is any letter you like'],
+  honey: ['Honey!', 'Use it for double points'],
+  bomb: ['a Bomb!', 'Use it to blow up what is near'],
+  bolt: ['Lightning!', 'Use it to clear three lines'],
+  queen: ['the Queen!', 'She is any letter you like'],
 };
 
 const canvas = $('board');
@@ -59,7 +59,7 @@ let lostFor = null; // seconds since the hive was lost
 let restFor = 0; // seconds since anything last moved
 let tally = null; // the score counting up on the card of a win
 let beat = 0;
-let coachTimer = 0;
+let coachFor = 0; // seconds that the hint at the panel stays
 let legendFits = false;
 let unloaded = false; // the words did not arrive
 let openedAt = -Infinity; // when the screen last changed
@@ -123,10 +123,11 @@ function layout() {
   // The word being spelled goes above the bees where there is room, with the
   // reminder of the powers. Otherwise it covers them, but never the challenges.
   const space = renderer.top - renderer.cell * LANE - bar;
-  legendFits = space > 54;
+  const isRoomy = space > 54;
+  legendFits = space > 44;
   $('legend').style.top = `${bar + (space - 38) / 2}px`;
-  $('bubble').style.top = `${legendFits ? bar + (space - 50) / 2 : bar + 5}px`;
-  $('app').classList.toggle('compact', !legendFits);
+  $('bubble').style.top = `${isRoomy ? bar + (space - 50) / 2 : bar + 5}px`;
+  $('app').classList.toggle('compact', !isRoomy);
   $('legend').hidden = !(place === 'board' && legendFits);
 
   // The landmarks of a world peep out just above the comb.
@@ -183,7 +184,7 @@ function arrive(to, prepare) {
   $('app').classList.toggle('map', place === 'map');
   $('alarm').classList.remove('on');
   $('app').classList.remove('dark');
-  $('coach').hidden = true;
+  coach('');
   document.documentElement.style.setProperty('--dusk', 0);
   game = null;
   mode = '';
@@ -272,9 +273,10 @@ const updateMap = () => map.update({ stars: progress.stars, current: nextLevel()
 /**
  * @param {object} [news]
  * @param {number} [news.won] a level finished just now for the first time
+ * @param {number} [news.from] the level played just now
  * @param {boolean} [news.onward] show the next level right away
  */
-async function goToMap({ won = 0, onward = false } = {}) {
+async function goToMap({ won = 0, from = 0, onward = false } = {}) {
   const level = saved('level');
   const n = level ? level.s.stage.n : nextLevel();
   await travel('map', () => {
@@ -283,7 +285,7 @@ async function goToMap({ won = 0, onward = false } = {}) {
     $('map-find').hidden = true;
     if (won) map.update({ stars: progress.stars.slice(0, won - 1), current: won });
     else updateMap();
-    map.goTo(won || n);
+    map.goTo(won || from || n);
   });
   const here = visit;
   const quiet = openedAt; // whoever opens something meanwhile has other plans
@@ -352,15 +354,18 @@ function begin(next) {
   look = pointer = last = hint = guide = lostFor = tally = null;
   idle = restFor = 0;
   wax = [...(s.goal?.cells ?? [])];
-  hud.begin(game);
+  hud.begin(game, s.stage ? starsFor(s.stage.n) : []);
   $('alarm').classList.toggle('on', s.full);
   if (s.time > 0.5) return;
   if (s.stage && !record.taught.includes('stars')) {
-    remember({ taught: [...record.taught, 'stars'] });
-    soon(3, () => mode === 'playing' && coach('Each one is a star. The goal ends the level, so do the purple ones too!'));
+    soon(3, () => {
+      if (mode !== 'playing') return; // the next time, then
+      remember({ taught: [...record.taught, 'stars'] });
+      coach('Each one is a star. The goal ends the level, so do the purple ones too!');
+    });
   }
   if (!s.stage) renderer.announce('Endless', 'How long can you last?', { delay: 0.5 });
-  else renderer.announce(goalText(s.goal), `Level ${s.stage.n}`, { delay: 0.5, life: 2.4 });
+  else renderer.announce(goalText(s.goal, true), `Level ${s.stage.n}`, { delay: 0.5, life: 2.4 });
   if (rules.place === 'left' || rules.place === 'right') play('wind', 0.6);
 }
 
@@ -370,7 +375,7 @@ function pause() {
   dropPath();
   save();
   relabel($('restart'), 'Start over');
-  cards.pause(game);
+  cards.pause(game, game.s.stage ? starsFor(game.s.stage.n) : []);
   open('paused');
   wake(); // one more frame, to blank the letters
 }
@@ -418,7 +423,7 @@ function endGame() {
   dropPath();
   hint = guide = null;
   $('alarm').classList.remove('on');
-  $('coach').hidden = true;
+  coach('');
 }
 
 function win() {
@@ -613,15 +618,16 @@ function letGo() {
   const { power } = result;
   if (power && !record.taught.includes(power)) {
     remember({ taught: [...record.taught, power] });
-    if (!result.boom) renderer.announce(...FIRST[power], { size: 34, life: 2.6, delay: 0.5 });
+    const [name, use] = FIRST[power];
+    if (!result.boom) renderer.announce(`${lettersFor(power, game.rules)} letters: ${name}`, use, { size: 34, life: 2.6, delay: 0.5 });
   }
-  hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.3 : 0.05);
+  hud.advance(renderer.spot(result.spots.at(-1)), result.boom ? result.boom.delay + 0.3 : 0.05, result.asks);
   if (result.boom) challengeDone();
   save();
 }
 
 function challengeDone() {
-  $('coach').hidden = true;
+  coach('');
   if (!record.taught.includes('challenge')) remember({ taught: [...record.taught, 'challenge'] });
   if (!game.s.stage) hud.offer(); // it has gone
 }
@@ -714,10 +720,10 @@ function listen() {
   tap('quit', () => (game.s.stage ? goToMap() : goHome()));
   tap('paused-help', () => lookUp('help'));
   tap('next', () => goToMap({ won: Number($('next').dataset.won), onward: true }));
-  tap('won-map', () => goToMap({ won: Number($('next').dataset.won) }));
+  tap('won-map', () => goToMap({ won: Number($('next').dataset.won), from: game.s.stage.n }));
   tap('won-again', () => playLevel(prepare(game.s.stage.n)));
   tap('retry', () => playLevel(prepare(game.s.stage.n)));
-  tap('lost-map', () => goToMap());
+  tap('lost-map', () => goToMap({ from: game.s.stage.n }));
   tap('again', () => playOn('endless'));
   tap('over-home', goHome);
   tap('share', share);
@@ -791,19 +797,26 @@ function help(dt) {
   }
 }
 
-/** A word of explanation, pointing at the challenges. */
+/** Point out something about the challenges, or nothing any more. */
 function coach(text) {
   const el = $('coach');
+  coachFor = text ? 8 : 0;
   el.textContent = text;
-  el.hidden = false;
+  el.hidden = !text;
+  if (!text) return;
   const { x } = hud.challengeSpot();
   const half = el.offsetWidth / 2;
   const left = Math.min(Math.max(x, half + 8), $('app').clientWidth - half - 8);
   el.style.left = `${left}px`;
   el.style.setProperty('--tip', `${x - left}px`);
   el.style.top = `${$('todo').getBoundingClientRect().bottom + 12}px`;
-  clearTimeout(coachTimer);
-  coachTimer = setTimeout(() => { el.hidden = true; }, 8000);
+}
+
+/** The word being spelled lies over the hint, so it waits, and so does its time. */
+function showCoach(dt) {
+  if (!coachFor) return;
+  if (!look) coachFor = Math.max(0, coachFor - dt);
+  $('coach').hidden = Boolean(look) || !coachFor;
 }
 
 /** What each thing that happens in the game looks and sounds like. */
@@ -826,7 +839,7 @@ const REACT = {
   full() {
     beat = 0;
     $('alarm').classList.add('on');
-    $('coach').hidden = true; // there is something more urgent to say
+    coach(''); // there is something more urgent to say
   },
   freed: () => $('alarm').classList.remove('on'),
   over: ({ why }) => lose(why),
@@ -850,17 +863,18 @@ const REACT = {
   },
   /** The points for a challenge came in without a word, so with a blast of their own. */
   done() {
-    hud.advance(middle(canvas), 0.75);
+    hud.advance(middle(canvas), 0.64);
     challengeDone();
   },
   gild: ({ id }) => renderer.onGild(id, game),
   expired() {
     hud.offer();
     play('expired');
-    $('coach').hidden = true;
+    coach('');
   },
   blast(event) {
-    play(event.why === 'storm' ? 'thunder' : 'boom', event.why === 'storm' ? 0 : 0.24);
+    if (event.boom) play('boom', event.boom.delay - 0.16);
+    else play('thunder');
     renderer.onBlast(event);
   },
   taken(event) {
@@ -935,6 +949,7 @@ function playFrame(dt) {
   for (const event of events) REACT[event.type]?.(event);
   if (mode !== 'playing') return;
   help(dt);
+  showCoach(dt);
   if (game.s.full) {
     const left = Math.max(0, game.s.grace / game.rules.grace);
     beat -= dt;

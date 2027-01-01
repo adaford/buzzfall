@@ -11,8 +11,8 @@
 import { TOPICS, fitsTopic } from './topics.js';
 
 const VOWELS = /[aeiou]/g;
-const POWER_NAMES = { honey: 'Honey letter', bomb: 'Bomb letter', bolt: 'Lightning letter', queen: 'Queen' };
-const NUMBERS = ['', 'a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+export const POWER_NAMES = { honey: 'Honey letter', bomb: 'Bomb letter', bolt: 'Lightning letter', queen: 'Queen' };
+const NUMBERS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
 const upper = (letters) => letters.toUpperCase();
 const an = (letter) => `${/[aefhilmnorsx]/.test(letter) ? 'an' : 'a'} ${upper(letter)}`;
@@ -81,7 +81,7 @@ const KINDS = {
     weight: 3,
   },
   twice: {
-    text: ({ letter, need }) => `Use two ${upper(letter)}’s in ${some(need)}`,
+    text: ({ letter, need }) => `Spell ${some(need)} with two ${upper(letter)}’s`,
     met: ({ letter }, { text }) => text.split(letter).length > 2,
     about: 'letters',
     fields: ['letter'],
@@ -113,7 +113,7 @@ const KINDS = {
     weight: 1,
   },
   vowels: {
-    text: ({ n, need }) => `Use ${n} vowels in ${some(need)}`,
+    text: ({ n, need }) => (need > 1 ? `${need} words with ${n} vowels each` : `Spell a word with ${n} vowels`),
     met: ({ n }, { text }) => (text.match(VOWELS)?.length ?? 0) >= n,
     about: 'letters',
     fields: ['n'],
@@ -137,7 +137,7 @@ const KINDS = {
     weight: 2,
   },
   points: {
-    text: ({ n, need }) => `Make ${NUMBERS[need]} ${n}-point word${need > 1 ? 's' : ''}`,
+    text: ({ n, need }) => (need > 1 ? `Make ${NUMBERS[need]} ${n}-point words` : `Make ${/^8/.test(n) ? 'an' : 'a'} ${n}-point word`),
     met: ({ n }, { points, times: by, total = points * by }) => total >= n,
     about: 'blasts',
     fields: ['n'],

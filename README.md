@@ -29,8 +29,9 @@ minutes, and they get harder as you go.
 **Stars.** A level has three: one for the goal and one for each of two purple
 challenges, such as "End 3 words with N" or "Spell 2 animals". You see all three
 before you start, and they stay at the top of the board while you play. Doing a
-challenge also blows up most of the hive. Reaching the goal ends the level, so
-do the challenges on the way. A star you missed can be earned another time.
+challenge also blows up most of the hive. Reaching the goal ends the level, and
+only then are the stars yours, so do the challenges on the way. A star you missed
+can be earned another time. **Reset progress** on the main menu starts it all over.
 
 **Endless.** No goal and no perks. Now and then there is a challenge to do in
 time, for a big boom. The bees speed up until you lose.

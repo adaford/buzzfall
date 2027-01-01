@@ -24,6 +24,8 @@ export const POWERS = [
   { from: 5, power: 'bomb' },
   { from: 4, power: 'honey' },
 ];
+/** How many letters it takes to make this one, with the rules of a level. */
+export const lettersFor = (power, { sooner }) => POWERS.find((one) => one.power === power).from - sooner;
 
 /** In the endless game each new level brings one of these, over and over. */
 export const GIFTS = ['honey', 'bomb', 'bolt', 'queen'];
@@ -305,9 +307,7 @@ export class Game {
     for (const letter of new Set(this.wanted)) {
       favour(letter, inPlay.includes(letter) ? 1.6 : 5);
     }
-    for (const { letter, chunk = '' } of this.#open()) {
-      for (const ch of letter ?? chunk) favour(ch, inPlay.includes(ch) ? 1.4 : 4);
-    }
+    for (const ch of this.#asked()) favour(ch, inPlay.includes(ch) ? 1.4 : 4);
     return { ...rules, more, help: rules.min >= 5 ? 1 : rules.min === 4 ? 0.8 : 0.6 };
   }
 
@@ -351,9 +351,14 @@ export class Game {
       .sort((a, b) => fits(b) - fits(a))[0];
   }
 
+  /** The letters that challenges ask for by name. */
+  #asked() {
+    return this.#open().flatMap(({ letter, chunk = '' }) => [...(letter ?? chunk)]);
+  }
+
   /** How much a letter helps to make words: rare ones and ones that crowd the hive do not. */
   usefulness({ ch }) {
-    if ([this.rules.must, ...this.wanted].some((letter) => letter && ch.includes(letter))) return 99;
+    if ([this.rules.must, ...this.wanted, ...this.#asked()].some((letter) => letter && ch.includes(letter))) return 99;
     const same = this.#lettersInPlay().filter((other) => other === ch).length;
     return -worth(ch) - same * 0.8;
   }
@@ -442,7 +447,7 @@ export class Game {
     const { goal } = this.s;
     const max = Math.max(4, this.rules.min + 1, goal?.size ?? 0);
     const isKnown = ({ word }) => this.lexicon.suggests(word);
-    const plain = this.words({ max, plain: true }).filter(isKnown);
+    const plain = this.#everyday(max);
     const uses = plain.map(({ path }) => (goal && GOALS[goal.type].helps?.(goal, this.preview(path), this)) ?? 0);
     const most = Math.max(...uses);
     // One with a wild tile is hard to read, so only when there is no other.
@@ -451,6 +456,11 @@ export class Game {
     const longer = words.filter(({ word }) => word.length > 3);
     const pool = longer.length && random() < 0.4 ? longer : words;
     return pool[Math.floor(random() * pool.length)]?.path ?? null;
+  }
+
+  /** The words on the board that everybody knows, without wild tiles. */
+  #everyday(max) {
+    return this.words({ max, plain: true }).filter(({ word }) => this.lexicon.suggests(word));
   }
 
   /** True when nothing on the board can be spelled. */
@@ -631,6 +641,7 @@ export class Game {
     }
     const { spots, power } = play;
     const chain = this.#reach(play);
+    const own = this.#worth(play, chain);
     s.run = play.streak = this.#streak();
     s.times = [...s.times, s.time].slice(-6);
     s.words++;
@@ -649,10 +660,6 @@ export class Game {
     // takes that one. With none left, the next bee brings the power.
     const heir = power && this.#heir(spots, chain.gone);
     if (heir) chain.gone.set(heir.tile.id, null);
-    s.asks.forEach((ask, i) => {
-      ask.have = Math.min(ask.need, ask.have + play.asks[i]);
-      if (play.done.includes(i)) ask.done = true;
-    });
     const boom = play.done.length ? this.#boom(chain, spots.at(-1)) : null;
     if (heir) {
       chain.gone.delete(heir.tile.id);
@@ -661,16 +668,27 @@ export class Game {
     } else if (power) this.gift(power);
     if (power) s.made[power]++;
 
-    const worth = this.#worth(play, chain);
+    // The number at the word is what counts for a challenge, so the points of the
+    // boom are kept apart. But power letters that it sets off have been used.
+    const all = this.#worth(play, chain);
+    if (boom) boom.points = all.points - own.points;
     const gone = this.#clear(chain);
-    this.#score(worth.points);
+    s.asks.forEach((ask, i) => {
+      if (ask.done) return;
+      if (boom && ask.kind === 'power') play.asks[i] = doesFor(ask, { ...play, gone }, this);
+      ask.have = Math.min(ask.need, ask.have + play.asks[i]);
+      if (ask.have < ask.need) return;
+      ask.done = true;
+      if (!play.done.includes(i)) play.done.push(i);
+    });
+    this.#score(all.points, Boolean(boom));
     s.letters += gone.length;
-    if (!s.best || worth.points > s.best.points) s.best = { word: play.text, points: worth.points };
+    if (!s.best || own.points > s.best.points) s.best = { word: play.text, points: own.points };
     if (play.text.length > s.longest.length) s.longest = play.text;
 
     const result = {
       ...play,
-      ...worth,
+      ...own,
       blasts: chain.blasts,
       gone,
       thawed,
@@ -804,10 +822,10 @@ export class Game {
     for (const spot of spots) chain.take(spot, 0, why);
     for (const { power, ...at } of powers) chain.setOff(power, at, 0);
     chain.run();
-    if (boom) this.#boom(chain, boom);
+    const big = boom && this.#boom(chain, boom);
     const gone = this.#clear(chain);
     const points = gone.length * this.tuning.blastPoints;
-    this.emit({ type: 'blast', why, gone, blasts: chain.blasts, points });
+    this.emit({ type: 'blast', why, gone, blasts: chain.blasts, points, boom: big });
     this.#score(points);
   }
 
@@ -856,7 +874,8 @@ export class Game {
 
   // ----------------------------------------------------------------- goals
 
-  #score(points) {
+  /** @param {boolean} [boomed] a blast is on its way already, and one is enough */
+  #score(points, boomed = false) {
     const { s } = this;
     s.score += points;
     if (s.goal) this.#onGoal('onScore', s.score);
@@ -864,10 +883,10 @@ export class Game {
       if (ask.kind !== 'score' || ask.done) return;
       ask.have = Math.min(ask.need, s.score);
       if (ask.have < ask.need || s.over) return;
-      // Not by a word, as that counts as done before its points come in.
+      // Not by a word alone, as that counts as done before its points come in.
       ask.done = true;
       this.emit({ type: 'done', i });
-      this.blast('challenge', { boom: { col: 3, row: Math.floor(this.rules.rows / 2) } });
+      if (!boomed) this.blast('challenge', { boom: { col: 3, row: Math.floor(this.rules.rows / 2) } });
     });
   }
 
@@ -938,14 +957,29 @@ export class Game {
     s.askIn = tuning.askNext * 0.6;
   }
 
-  /** While a challenge wants a golden letter there is one: the old one may have gone. */
-  #gild() {
+  /**
+   * While a challenge wants a golden letter there is one, and mostly one that
+   * everybody can use. The old one may have gone, or have been of no use for long.
+   */
+  #gild(dt, path) {
+    const { s } = this;
     const wanted = this.#open().find(({ kind }) => kind === 'gold');
-    if (!wanted || this.tiles().some(({ tile }) => tile.gold)) return;
+    if (!wanted) return;
+    const useful = () => new Set(this.#everyday(6).flatMap((word) => word.path));
+    const old = this.tiles().find(({ tile }) => tile.gold)?.tile;
+    if (old) {
+      if (wanted.id || Math.floor(s.time) === Math.floor(s.time - dt)) return; // once a second
+      wanted.idle = path.includes(old.id) || useful().has(old.id) ? 0 : (wanted.idle ?? 0) + 1;
+      if (wanted.idle < 10) return;
+    }
     const plain = this.tiles().filter((spot) => this.isPlain(spot));
     if (!plain.length) return;
-    const { tile } = plain.find((spot) => spot.tile.id === wanted.id) ?? this.oneOf(plain);
+    const handy = useful();
+    const good = plain.filter(({ tile }) => handy.has(tile.id));
+    const { tile } = plain.find((spot) => spot.tile.id === wanted.id) ?? this.oneOf(good.length ? good : plain);
+    if (old) delete old.gold;
     tile.gold = true;
+    wanted.idle = 0;
     this.emit({ type: 'gild', id: tile.id });
   }
 
@@ -972,7 +1006,7 @@ export class Game {
     this.#unstick(dt, path);
     this.#sendHelp();
     if (!s.stage) this.#askNext(dt, path);
-    this.#gild();
+    this.#gild(dt, path);
     if (s.goal) {
       this.#sendHome();
       this.#onGoal('onTime', dt);

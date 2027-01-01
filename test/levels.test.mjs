@@ -430,6 +430,7 @@ test('someone who keeps losing a level gets a queen when the hive fills up, calm
       assert.deepEqual(now.help, ['queen']);
       assert.ok(now.pace > stage.pace && now.pace >= before.pace && now.pace <= stage.pace * 2, `level ${n}`);
       assert.ok(!(now.perWord > before.perWord) && !(now.sun < before.sun), `level ${n}`);
+      assert.ok(!(now.perWord < stage.perWord * 0.75), `level ${n}: too few letters for long words`);
       assert.ok(losses > 2 ? toDo(now) <= toDo(before) : toDo(now) === toDo(stage), `level ${n}`);
       assert.deepEqual([now.asks, easier(stage, losses, true).goal], [stage.asks, stage.goal], 'its challenges, and the goal of a level that was won before, stay');
       before = now;
@@ -518,6 +519,7 @@ test('things that happen by themselves', () => {
     .filter(({ type }) => type === 'taken').map(({ tile }) => tile.ch);
   assert.deepEqual([tops(['tidy']), tops(['tidy', 'must:t'])], [['x', 'x'], ['x', 'x']]);
   assert.ok(!tops(['tidy'], { goal: { type: 'spell', words: ['xx'] } }).includes('x'));
+  for (const ask of ['starts x 3', 'chunk ax 2']) assert.ok(!tops(['tidy'], { asks: [ask] }).includes('x'), ask);
   const thief = during('thief', 30).events.filter(({ by }) => by === 'wasp');
   assert.ok(thief.length >= 3 && thief.every(({ tile }) => 'aeiou'.includes(tile.ch)));
 
@@ -589,6 +591,7 @@ test('every goal can be read, counts what it should, and wins once', () => {
   assert.deepEqual([wax.s.goal.have, wax.s.goal.cells], [2, ['01']]);
   const deep = one({ type: 'wax', cells: ['00', '00', '10', '10', '10'] }, 'cat').game;
   assert.deepEqual([deep.s.goal.need, deep.s.goal.have, deep.s.goal.cells], [5, 2, ['00', '10', '10']], 'one layer at a time');
+  assert.deepEqual([goalText(deep.s.goal), goalText({ ...deep.s.goal, cells: [] })], Array(2).fill('Clear 3 layers of honey'), 'as deep as it was');
   const floor = Array.from({ length: COLS }, (_, col) => `${col}0`);
   const leaky = level(['leak'], { goal: { type: 'wax', cells: floor }, columns: floor.map(() => ['c', 'a', 't']) });
   assert.equal(run(leaky, 6).filter(({ type }) => type === 'taken').length, 1);
@@ -624,8 +627,9 @@ test('every goal can be read, counts what it should, and wins once', () => {
   const texts = ['long 12 5+', 'score 12000', 'babies 1', 'hold 150', 'wax floor', 'wax floor 3', 'spell bee', 'spell bee hive honey'].map((line) => goalText(parseLevel(line, 9).goal));
   assert.deepEqual(texts, [
     'Spell 12 words of 5+ letters', 'Score 12,000 points', 'Bring down 1 baby bee', 'Hold out for 2:30', 'Clear the letters on honey',
-    'Clear the honey, 3 layers deep', 'Collect the letters of BEE', 'Collect the letters of BEE, HIVE and HONEY',
+    'Clear 3 layers of honey', 'Collect the letters of BEE', 'Collect the letters of BEE, HIVE and HONEY',
   ]);
+  assert.deepEqual([['bee'], ['bee', 'hive']].map((words) => goalText({ type: 'spell', words }, true)), ['Collect the letters of BEE', 'Collect the letters of 2 words']);
   assert.deepEqual([0, 9.2, 60, 119.5].map(clock), ['0:00', '0:10', '1:00', '2:00']);
 });
 
@@ -722,6 +726,9 @@ test('a challenge says in a few words what to do, once and more often', () => {
     'End a word with N', 'End 3 words with N', 'Spell a food or drink', 'Spell 2 animals', 'Spell a word of 7+ letters', 'Spell 2 words of 6+ letters',
     'Use 3 Honey letters', 'Use a Queen', 'Use an X in a word', 'Use a B in 2 words',
   ]);
+  assert.deepEqual(say('points 800', 'vowels 4', 'vowels 4 2', 'twice o', 'twice o 3'), [
+    'Make an 800-point word', 'Spell a word with 4 vowels', '2 words with 4 vowels each', 'Spell a word with two O’s', 'Spell 3 words with two O’s',
+  ]);
   assert.deepEqual(say('points 250', 'points 250 2', 'clear 15', 'score 4000', 'quick 4 12', 'same 3', 'without e 5 2', 'gold 3'), [
     'Make a 250-point word', 'Make two 250-point words', 'Clear 15 letters with one word', 'Score 4,000 points', 'Make 4 words in 12 seconds',
     'Same first and last letter ×3', 'Spell 2 words of 5+ with no E', 'Use 3 golden letters',
@@ -761,6 +768,33 @@ test('the boom of a challenge does not take the letter that the word has just ch
   const { boom, charged } = game.submit(ids(game, flat(5)));
   assert.ok(boom);
   assert.equal(game.find(charged).tile.power, 'bomb');
+});
+
+test('what a boom brings on top of the word is kept apart, but power letters it sets off are used', () => {
+  const play = (asks, word = 'cat') => {
+    const columns = Array.from({ length: COLS }, () => ['x', 'x', 'x', 'x']);
+    [...word].forEach((ch, col) => { columns[col][0] = ch; });
+    for (const col of [1, 2, 3]) columns[col][1] = ['x', { power: 'honey' }];
+    const game = level([], { columns, asks });
+    return { game, result: game.submit(ids(game, flat(word.length))) };
+  };
+  const own = 10 * (VALUES.c + VALUES.a + VALUES.t);
+
+  const { game, result } = play(['ends t', 'power honey 4']);
+  assert.deepEqual([game.s.asks[1].have, result.asks, result.done, game.stars], [3, [1, 3], [0], [false, true, false]]);
+  assert.deepEqual([result.points, result.times, game.s.best.points], [own, 1, own]);
+  assert.equal(game.s.score, own + result.boom.points);
+  assert.equal(result.boom.points, own * 5 + (result.gone.length - 3) * TUNING.blastPoints, 'times six, as the honey went off');
+
+  const both = play(['ends t', 'power honey 3']);
+  assert.deepEqual([both.result.done, both.game.stars], [[0, 1], [false, true, true]]);
+  for (const ask of ['points 300', 'clear 10']) assert.equal(play(['ends t', ask]).game.s.asks[1].have, 0, ask);
+
+  // Its points may do the other one. Then one boom is enough, and it spares the new power letter.
+  const score = play(['ends y', 'score 1000'], 'honey');
+  assert.deepEqual(score.game.stars, [false, true, true]);
+  assert.deepEqual(score.game.events.map(({ type }) => type).filter((type) => type !== 'goal'), ['done'], 'no blast');
+  assert.equal(score.game.find(score.result.charged).tile.power, 'bomb');
 });
 
 test('the challenges of a level are there from the start, and none comes or goes', () => {
@@ -824,6 +858,27 @@ test('while a challenge wants golden letters there is always one, until it is do
     assert.equal(game.s.asks[0].have, have);
   }
   assert.equal(run(game, 0.5).filter(({ type }) => type === 'gild').length, 0);
+});
+
+test('a golden letter is one of an everyday word, and moves on when it is of no use for long', () => {
+  const columns = [...row('cat'), ['x', 'x', 'x'], ['x', 'x', 'x'], ['x', 'x', 'x']];
+  for (let seed = 1; seed < 12; seed++) {
+    const game = level([], { columns, asks: ['gold 2'], seed });
+    const where = () => game.tiles().find(({ tile }) => tile.gold)?.col;
+    run(game, 0.1);
+    assert.ok(where() < 3, `column ${where()}`);
+    run(game, 15);
+    assert.ok(where() < 3);
+
+    const old = game.tiles().find(({ tile }) => tile.gold).tile;
+    delete old.gold;
+    const dull = game.tileAt(5, 1);
+    dull.gold = true;
+    assert.equal(run(game, 30, { path: [dull.id] }).length, 0, 'not from under the finger');
+    assert.equal(run(game, 8.5).length, 0);
+    assert.deepEqual(run(game, 3).map(({ type }) => type), ['gild']);
+    assert.deepEqual([where() < 3, game.tiles().filter(({ tile }) => tile.gold).length], [true, 1]);
+  }
 });
 
 test('a few quick words in a row', () => {

@@ -4,10 +4,13 @@
 // While a level is played its goal is game.s.goal: { type, have, need, ... }.
 // The functions that start with "on" are told what happened and move `have`
 // along. `helps` says how much a word would do, for the hints: `play` is what
-// Game.preview returns.
+// Game.preview returns. A text can be asked for `short`, for a big line.
 
 /** "one, two and three" */
 const list = (words) => words.join(', ').replace(/, ([^,]*)$/, ' and $1');
+
+/** How deep the honey is, from a list of its cells with one entry for each layer. */
+const layersOf = (cells) => Math.round(cells.length / new Set(cells).size);
 
 /** 150 seconds as 2:30. A second that has begun counts whole. */
 export const clock = (seconds) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, '0')}`;
@@ -32,7 +35,7 @@ export const GOALS = {
 
   /** Every letter used in a word fills its place in this one. When it is full comes the next. */
   spell: {
-    text: ({ words }) => `Collect the letters of ${words.length > 3 ? `${words.length} words` : list(words).toUpperCase().replace(' AND ', ' and ')}`,
+    text: ({ words }, short) => `Collect the letters of ${words.length > (short ? 1 : 3) ? `${words.length} words` : list(words).toUpperCase().replace(' AND ', ' and ')}`,
     start(goal) {
       goal.need = goal.words.join('').length;
       goal.at = 0; // which word
@@ -68,11 +71,11 @@ export const GOALS = {
    * a cell with two of them is in the list twice.
    */
   wax: {
-    text: ({ cells }) => {
-      const layers = Math.round(cells.length / new Set(cells).size);
-      return layers > 1 ? `Clear the honey, ${layers} layers deep` : 'Clear the letters on honey';
+    text: ({ cells, layers = layersOf(cells) }) => (layers > 1 ? `Clear ${layers} layers of honey` : 'Clear the letters on honey'),
+    start(goal) {
+      goal.need = goal.cells.length;
+      goal.layers = layersOf(goal.cells); // as there are fewer and fewer
     },
-    start(goal) { goal.need = goal.cells.length; },
     onClear(goal, cells) {
       for (const { col, row } of cells) {
         const i = goal.cells.indexOf(`${col}${row}`);
@@ -102,7 +105,7 @@ export const GOALS = {
   },
 };
 
-export const goalText = (goal) => GOALS[goal.type].text(goal);
+export const goalText = (goal, short = false) => GOALS[goal.type].text(goal, short);
 
 /** The goal of a level with only this share of it left to do. */
 export function smaller(goal, share) {

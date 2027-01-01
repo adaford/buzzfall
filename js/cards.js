@@ -2,13 +2,13 @@
 // instructions and the perk book.
 
 import { play } from './audio.js';
-import { challengeText } from './challenges.js';
-import { POWERS } from './engine.js';
+import { POWER_NAMES, challengeText } from './challenges.js';
+import { POWERS, lettersFor } from './engine.js';
 import { clock, goalText } from './goals.js';
 import { badge, icon } from './icons.js';
-import { PERKS, describe } from './perks.js';
+import { PERKS, describe, rulesFor } from './perks.js';
 import { $, BIG_STAR, number, task, tilePicture } from './pictures.js';
-import { knowsStars, progress } from './store.js';
+import { knowsStars, progress, record } from './store.js';
 
 const POWER_TEXT = {
   honey: ['4 letters', 'Honey: double points'],
@@ -24,6 +24,11 @@ const anyPerk = () => example(Object.keys(PERKS)[Math.floor(Math.random() * Obje
 /** What each of the three stars of a level is for. */
 const conditions = ({ goal, asks }) => [goalText(goal), ...asks.map(challengeText)];
 const kindOf = (i) => (i ? 'ask' : 'goal');
+/** How to get the special letter that a challenge asks for, if the player never made one. */
+function howToGet({ asks, perks }) {
+  const { power } = asks.find((ask) => ask.power && !record.taught.includes(ask.power)) ?? {};
+  return power && `A ${lettersFor(power, rulesFor(perks))}-letter word makes a ${POWER_NAMES[power]}.`;
+}
 const goalLine = (goal) => `${icon(goal.type, goal.words?.[0][0])}<span>${goalText(goal)}</span>`;
 
 function perkLines(perks, { fresh = [], reels = false } = {}) {
@@ -54,6 +59,7 @@ export function level(stage, { stars, reels, other }) {
   $('card-todo').innerHTML = conditions(stage).map((text, i) => task(kindOf(i), text, { done: stars[i] })).join('');
   $('card-perks').innerHTML = perkLines(perks, { fresh, reels });
   const tips = [
+    howToGet(stage),
     !knowsStars() && 'The goal ends the level, so do the purple ones on the way!',
     help.length && 'A Queen will come when the hive fills up.',
     other && `This ends your game of level ${other}.`,
@@ -93,17 +99,19 @@ function roll(perks) {
 // ------------------------------------------------------------- the pause
 
 /** How far along something to do is, in a few characters. */
-function soFar({ type, kind, have, need }) {
+function soFar({ type, kind, have, need, at, words }) {
+  if (type === 'spell' && words.length > 1) return `${at}/${words.length}`;
   if (type === 'hold') return `${clock(need - have)} left`;
   if (kind === 'score' || type === 'score') return `${number(have)}`;
   return need > 1 ? `${Math.floor(have)}/${need}` : '';
 }
 
-export function pause({ s }) {
+/** @param {boolean[]} owned the stars that the player has already */
+export function pause({ s }, owned) {
   $('paused-title').textContent = s.stage ? `Level ${s.stage.n}` : 'Paused';
   $('paused-todo').innerHTML = s.stage ? conditions(s).map((text, i) => {
     const what = i ? s.asks[i - 1] : s.goal;
-    return task(kindOf(i), text, { done: what.done, count: what.done ? icon('check') : soFar(what) });
+    return task(kindOf(i), text, { done: what.done, owned: owned[i], count: what.done ? icon('check') : soFar(what) });
   }).join('') : '';
   $('paused-goal').hidden = Boolean(s.stage);
   $('paused-goal').innerHTML = `Level ${s.level}`;
@@ -143,6 +151,7 @@ const SO_FAR = {
   hold: ({ have }) => `You held out for ${clock(Math.floor(have))}.`,
   score: ({ have, need }) => `You had ${number(have)} of ${number(need)} points.`,
   wax: ({ have, need }) => `${need - have} left to clear.`,
+  spell: ({ have, need }) => `You had ${have} of ${need} letters.`,
 };
 
 export function lost({ s }, why, tip) {
@@ -152,7 +161,11 @@ export function lost({ s }, why, tip) {
   $('lost-goal').innerHTML = goalLine(goal);
   $('lost-bar').style.transform = `scaleX(${share})`;
   const far = SO_FAR[goal.type]?.(goal) ?? `You had ${Math.floor(goal.have)} of ${goal.need}.`;
-  $('lost-note').innerHTML = `${share >= 0.75 ? 'So close! ' : ''}${far}${tip ? `<br>${tip}` : ''}`;
+  $('lost-note').innerHTML = [
+    `${share >= 0.75 ? 'So close! ' : ''}${far}`,
+    s.asks.some(({ done }) => done) && 'Reach the goal to keep the purple stars.',
+    tip,
+  ].filter(Boolean).join('<br>');
 }
 
 /** The end of the endless game. */
