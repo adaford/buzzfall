@@ -42,7 +42,7 @@ const FIRST = [
   'score | fast delivery | power bomb, clear',
   'words | rows storm | gold, points',
   'score | five leak | twice e, chunk sh',
-  'words | upside friendly | ends d, same',
+  'words | friendly | ends d, same',
   'spell honey sunny daisy nectar meadow | dry ings | chunk ing, without e 6',
   'long 5+ | goo delivery | topic food, score',
 ];

@@ -63,7 +63,7 @@ export const RULES = {
   secondChance: false,
   sunset: false, // there is a time limit
   hintAfter: 14, // seconds without a word before the bees point one out
-  look: '', // how letters are drawn: tumbled or upside down
+  look: '', // how letters are drawn: tumbled
 };
 
 /**
@@ -137,7 +137,6 @@ export const PERKS = {
   shuffle: { name: 'Shake-Up', kind: 'odd', text: 'The hive gets shuffled every 20 seconds.', groups: ['moves'], rules: { every: { shuffle: 20 } } },
   carousel: { name: 'Merry-Go-Round', kind: 'odd', text: 'The columns keep moving over.', groups: ['moves', 'size'], rules: { every: { carousel: 11 } } },
   tumbled: { name: 'Tumbled', kind: 'odd', text: 'Letters land on their sides.', groups: ['look'], rules: { look: 'tumbled' } },
-  upside: { name: 'Upside Down', kind: 'odd', text: 'The letters are the wrong way up.', groups: ['look'], rules: { look: 'upside' } },
   moon: { name: 'Moon Gravity', kind: 'odd', text: 'Letters float down slowly.', groups: ['gravity'], rules: { gravity: 3 } },
   flicker: { name: 'Lights Out', kind: 'odd', text: 'The lights go out now and then.', groups: ['look'], rules: { every: { dark: 13 } } },
   backwards: { name: 'Backwards', kind: 'odd', text: 'Spell every word backwards.', groups: ['length', 'look', 'ends'], rules: { backwards: true } },

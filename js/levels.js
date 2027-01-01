@@ -30,12 +30,12 @@ words 29, has b 4, length 7 | turns | 5.80
 score 9750, power bolt 4, clear 40 | fast delivery | 1.10
 words 29, gold 6, points 400 3 | rows storm | 0.60
 score 5000, twice e 2, chunk sh | five leak | 1.45
-words 24, ends d 5, same 6 | upside friendly | 1.25
+words 31, ends d 6, same 6 | friendly | 1.10
 spell honey sunny daisy nectar, chunk ing 6, without e 6 5 | dry ings | 1.00
 long 15 5+, ends y 7, score 15500 | goo delivery | 0.60
 babies 6, without s 6, points 700 | rocks | 1.10
 spell song beetle leaf lemon candy, chunk ou, score 8000 | twins | 1.11
-words 25, topic job 2, clear 18 | slow upside | 0.86
+words 23, topic job, points 800 | slow four | 0.83
 score 5000, starts b 4, mirror 2 | queen rows | 1.21
 long 14 5+, power bolt 3, points 650 3 | jokers windy:r | 0.88
 hold 170, score 7500, chunk ing 2 | duos dry | 1.00
@@ -49,7 +49,7 @@ words 40, has w 5, points 1200 | queen rows ice | 0.99
 hold 180, chunk ai 3, length 8 | delivery flood:t | 0.63
 spell bees lily peach sunlight flower syrup, has f 6, twice l 4 | streak leak vowels | 0.54
 score 12750, mirror 4, without s 6 5 | surge shuffle | 0.72
-words 33, twice a 2, topic body 6 | duos upside | 0.99
+words 36, twice a 2, topic body 6 | duos windy:l | 0.83
 spell clover robin sunny, ends l 2, starts e 3 | doubleblast five | 1.10
 words 39, topic family 2, points 1200 | patient ice | 0.82
 powers 19, length 7 2, chunk ch 5 | jokers vowels | 0.74
@@ -96,7 +96,7 @@ babies 8, chunk ou 2, topic number 4 | freeze backwards shuffle short | 1.20
 spell salad peach popcorn honeycomb raspberry pollen, power bolt 2, score 9500 | tidy waves low | 0.85
 long 25 5+, topic family 2, without s 7 6 | ings noends | 0.52
 words 43, ends p 5, points 700 4 | jokers must:e ticking | 0.76
-wax block 3, power bomb 7, score 9500 | freeze upside | 0.72
+wax block 3, without e 6 2, score 9250 | freeze twins | 0.58
 spell marmalade buttercup turtle sunburn rainbow, topic color 3, chunk ou 5 | storm surge different short | 0.45
 words 50, score 10250, has v 6 | plural windy:l | 0.75
 babies 13, length 7 3, clear 40 | friendly thief | 0.70
@@ -115,7 +115,7 @@ hold 220, vowels 4 2, score 12500 | friendly noends | 0.75
 spell barbecue bumble raspberry sunset flower, length 7 2, twice a 5 | streak norepeat shuffle snowball | 0.97
 words 33, starts w 2, topic plant 4 | plural even short | 1.13
 wax arch 3, twice o 5, score 10750 | freeze flood:n nopower | 0.66
-babies 10, topic job 3, length 9 | ings thief upside narrow | 0.77
+babies 13, topic job 5, points 1200 2 | ings thief narrow | 0.67
 powers 34, starts c 8, vowels 4 | hints different fickle noends | 0.55
 score 12000, has w 7, clear 35 | second dry | 0.71
 long 26 5+, ends h 6, score 17000 | duos flicker | 0.64

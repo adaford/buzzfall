@@ -27,7 +27,7 @@ export const PEOPLE = {
 
 /** Perks that slow people down in ways a computer would not notice. */
 const SLOWER = {
-  upside: 1.3, tumbled: 1.2, backwards: 1.75, mystery: 1.1, fickle: 1.12, shuffle: 1.12, carousel: 1.12,
+  tumbled: 1.2, backwards: 1.75, mystery: 1.1, fickle: 1.12, shuffle: 1.12, carousel: 1.12,
   different: 1.08, noends: 1.05, must: 1.15, norepeat: 1.1, moon: 1.03, windy: 1.03, dry: 1.1,
   tricky: 1.08, vowels: 1.06, goo: 1.05,
 };

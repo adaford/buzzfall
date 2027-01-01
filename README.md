@@ -21,9 +21,9 @@ over.
 
 **Levels.** Each has a goal: make so many words, score points, collect the
 letters of some words, clear the honey, bring down the baby bees. It also mixes
-up to four of 63 **perks**. Green ones help (bombs, lightning, wild cards), red
+up to four of 62 **perks**. Green ones help (bombs, lightning, wild cards), red
 ones hurt (hardly any vowels, five letters or more, sticky goo) and purple ones
-are just strange (upside down, backwards, lights out). A level takes two to five
+are just strange (tumbled, backwards, lights out). A level takes two to five
 minutes, and they get harder as you go.
 
 **Stars.** A level has three: one for the goal and one for each of two purple

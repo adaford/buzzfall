@@ -529,7 +529,7 @@ export class Renderer {
 
   /** A tile in a style, with its letter turned if that is how this level has them. */
   #sprite(tile, style, power = tile.power) {
-    const turn = { upside: 2, tumbled: 1 + (tile.id % 3) }[this.look] ?? 0;
+    const turn = this.look === 'tumbled' ? 1 + (tile.id % 3) : 0;
     return this.sprites.tile(tile.ch, style, power, turn);
   }
 

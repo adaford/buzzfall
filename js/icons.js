@@ -107,7 +107,6 @@ const ICONS = {
   shuffle: line('M2 6.5h3c5.5 0 7.5 11 13 11h3M2 17.5h3c5.5 0 7.5-11 13-11h3M18.4 3l3.6 3.5-3.6 3.5M18.4 14l3.6 3.5-3.6 3.5', 2.7),
   carousel: move('matrix(-1 0 0 1 24 0)', line('M4.6 3.2v7M12 3.2v7M19.4 3.2v7', 4.8) + line('M19.6 14.6v1.2a3 3 0 0 1-3 3H4.6M8.6 14.8l-4.2 4 4.2 4', 2.9)),
   tumbled: tile(12, 12, 11, text('A', 12, 12, 16, 90)),
-  upside: tile(12, 12, 11, text('R', 12, 12, 16, 180)),
   moon: shape('M13 3.2A9 9 0 1 0 20.8 15 8 8 0 0 1 13 3.2z') + hex(18.8, 6.4, 3.4),
   flicker: no(bulb + line('M10 21h4', 2.8), 'M4 18.5 20 2.5'),
   backwards: text('CBA', 12, 7, 12) + line('M20 18H5M9 14l-4.2 4L9 22', 3),
